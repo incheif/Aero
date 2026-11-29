@@ -98,6 +98,11 @@ class TestKeyRequest(BaseModel):
     model: Optional[str] = "gemini-2.5-flash"
     session_id: Optional[str] = None
 
+class SetKeyRequest(BaseModel):
+    api_key: str
+    model: Optional[str] = "gemini-2.5-flash"
+    session_id: Optional[str] = None
+
 class TeleopRequest(BaseModel):
     joints: Optional[Dict[str, float]] = None
     gripper: Optional[float] = None
@@ -1190,6 +1195,21 @@ async def api_test_key(req: TestKeyRequest, request: Request):
     if valid:
         sess.vla_agent.set_api_key(req.api_key)
     return {"valid": valid, "message": message}
+
+
+@app.post("/api/vla/set_key")
+async def api_set_key(req: SetKeyRequest, request: Request):
+    sid = extract_session_id(request, req.session_id)
+    sess = session_manager.get_or_create(sid)
+    if req.model:
+        sess.vla_agent.model_name = req.model
+    sess.vla_agent.set_api_key(req.api_key)
+    return {
+        "status": "ok",
+        "has_key": bool(sess.vla_agent.api_key),
+        "model": sess.vla_agent.model_name,
+        "message": "API key successfully updated." if sess.vla_agent.api_key else "API key cleared.",
+    }
 
 
 @app.post("/api/vla/command")

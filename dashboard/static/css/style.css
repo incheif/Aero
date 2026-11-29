@@ -4450,3 +4450,202 @@ body.resizing-active iframe {
     grid-template-columns: 1fr;
   }
 }
+
+/* ==========================================================================
+   Gemini VLA API Key Configuration Modal & Controls
+   ========================================================================== */
+
+.key-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mono-500, #71717a);
+  display: inline-block;
+  margin-left: 2px;
+  transition: all 0.25s ease;
+  opacity: 0.6;
+}
+
+.key-status-dot.active {
+  background: #10b981;
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.7);
+  opacity: 1;
+}
+
+.api-key-input-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+
+.api-key-input-wrapper {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: rgba(10, 10, 14, 0.85);
+  border: 1px solid var(--border-glass, rgba(255, 255, 255, 0.12));
+  border-radius: var(--radius-md, 8px);
+  padding: 8px 12px;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.api-key-input-wrapper:focus-within {
+  border-color: rgba(56, 189, 248, 0.5);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.18);
+}
+
+.api-key-icon {
+  color: var(--mono-400, #a1a1aa);
+  flex-shrink: 0;
+}
+
+#api-key-input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  color: var(--text-main, #ffffff);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.86rem;
+  letter-spacing: 0.04em;
+  outline: none;
+}
+
+#api-key-input::placeholder {
+  color: var(--mono-600, #52525b);
+  letter-spacing: normal;
+  font-family: var(--font-sans, inherit);
+}
+
+.btn-toggle-key-visibility {
+  background: transparent;
+  border: none;
+  color: var(--mono-400, #a1a1aa);
+  cursor: pointer;
+  padding: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm, 4px);
+  transition: color 0.18s ease;
+}
+
+.btn-toggle-key-visibility:hover {
+  color: var(--text-main, #ffffff);
+}
+
+.api-key-actions-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.btn-test-key {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--border-glass-bright, rgba(255, 255, 255, 0.2));
+  color: var(--text-main, #ffffff);
+  padding: 6px 14px;
+  border-radius: var(--radius-sm, 6px);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+}
+
+.btn-test-key:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.35);
+  transform: translateY(-1px);
+}
+
+.btn-test-key:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.key-test-feedback {
+  font-family: var(--font-mono, monospace);
+  font-size: 0.74rem;
+  color: var(--mono-400, #a1a1aa);
+  transition: color 0.2s ease;
+}
+
+.model-select-wrapper {
+  width: 100%;
+}
+
+.model-select-dropdown {
+  width: 100%;
+  background: rgba(10, 10, 14, 0.85);
+  border: 1px solid var(--border-glass, rgba(255, 255, 255, 0.12));
+  border-radius: var(--radius-md, 8px);
+  color: var(--text-main, #ffffff);
+  padding: 9px 12px;
+  font-size: 0.82rem;
+  font-family: var(--font-sans, inherit);
+  outline: none;
+  cursor: pointer;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.model-select-dropdown:focus {
+  border-color: rgba(56, 189, 248, 0.5);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.15);
+}
+
+.model-select-dropdown option {
+  background: #181a1f;
+  color: #ffffff;
+}
+
+.api-key-info-callout {
+  background: rgba(56, 189, 248, 0.05);
+  border: 1px solid rgba(56, 189, 248, 0.2);
+  border-radius: var(--radius-md, 8px);
+  padding: 12px 14px;
+}
+
+.callout-header {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #38bdf8;
+  letter-spacing: 0.01em;
+}
+
+.callout-text {
+  font-size: 0.75rem;
+  color: var(--text-muted, #a1a1aa);
+  line-height: 1.45;
+  margin: 6px 0 10px 0;
+}
+
+.callout-text code {
+  background: rgba(255, 255, 255, 0.08);
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-family: var(--font-mono, monospace);
+  font-size: 0.72rem;
+  color: #e2e8f0;
+}
+
+.callout-footer {
+  margin-top: 4px;
+}
+
+.link-ai-studio {
+  color: #38bdf8;
+  text-decoration: none;
+  font-size: 0.75rem;
+  font-weight: 600;
+  transition: color 0.18s ease;
+}
+
+.link-ai-studio:hover {
+  color: #7dd3fc;
+  text-decoration: underline;
+}

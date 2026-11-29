@@ -16,7 +16,7 @@
       } catch (e) { }
     })();
   </script>
-  <link rel="stylesheet" href="/css/style.css?v=21.0">
+  <link rel="stylesheet" href="/css/style.css?v=22.0">
 </head>
 
 <body>
@@ -64,6 +64,17 @@
           <span class="session-dot"></span>
           <span id="header-session-id">Session</span>
         </div>
+
+        <!-- Gemini VLA Settings / API Key Button -->
+        <button class="btn-header" id="open-settings-btn" title="Configure Google Gemini API Key &amp; Model (Alt+K)"
+          aria-label="Configure Gemini API Key">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 2l-2 2m-1-1l-3 3m2-2l-2 2m-7 1a7 7 0 1 0 7 7c0-1.07-.26-2.09-.72-3l3.72-3.72-2-2-1.28 1.28-2-2L14 7.28z"></path>
+          </svg>
+          <span class="btn-settings-label" id="btn-settings-label">Gemini Key</span>
+          <span class="key-status-dot" id="header-key-status-dot" title="Key Status: Not configured (using deterministic fallback)"></span>
+        </button>
 
         <!-- Workspace & Appearance Settings Button -->
         <button class="btn-header" id="btn-workspace-settings" title="Themes &amp; Viewport Appearance (Alt+W)"
@@ -569,6 +580,95 @@
     <div id="sidebar-backdrop" class="sidebar-backdrop"></div>
   </div>
 
+  <!-- Gemini API Key & Model Configuration Modal -->
+  <div id="settings-modal" class="modal-workspace-backdrop" style="display: none;">
+    <div class="workspace-settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title" style="max-width: 540px;">
+      <div class="ws-modal-header">
+        <div class="ws-modal-header-title">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 2l-2 2m-1-1l-3 3m2-2l-2 2m-7 1a7 7 0 1 0 7 7c0-1.07-.26-2.09-.72-3l3.72-3.72-2-2-1.28 1.28-2-2L14 7.28z"></path>
+          </svg>
+          <h3 id="settings-modal-title">Google Gemini VLA Configuration</h3>
+        </div>
+        <button class="btn-icon-close" id="close-settings-btn" title="Close Settings (Esc)" aria-label="Close">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="ws-modal-body">
+        <div class="ws-section">
+          <div class="ws-section-header">
+            <span class="ws-section-title">GEMINI API KEY</span>
+            <span class="ws-section-desc">Enables live open-ended physical spatial reasoning with Gemini</span>
+          </div>
+
+          <div class="api-key-input-group">
+            <div class="api-key-input-wrapper">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="api-key-icon">
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+              </svg>
+              <input type="password" id="api-key-input" placeholder="Enter your Google Gemini API key (AIzaSy...)" autocomplete="off" spellcheck="false" />
+              <button type="button" class="btn-toggle-key-visibility" id="btn-toggle-key-visibility" title="Show/Hide API Key">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" id="key-vis-icon">
+                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                  <circle cx="12" cy="12" r="3"></circle>
+                </svg>
+              </button>
+            </div>
+
+            <div class="api-key-actions-row">
+              <button type="button" class="btn-test-key" id="test-key-btn">Test Connection</button>
+              <span class="key-test-feedback" id="key-test-feedback"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="ws-section">
+          <div class="ws-section-header">
+            <span class="ws-section-title">MULTIMODAL REASONING MODEL</span>
+            <span class="ws-section-desc">Select Gemini vision-language model for task planning</span>
+          </div>
+          <div class="model-select-wrapper">
+            <select id="model-select" class="model-select-dropdown">
+              <option value="gemini-2.5-flash">Gemini 2.5 Flash (Recommended - Ultra Low Latency)</option>
+              <option value="gemini-1.5-flash">Gemini 1.5 Flash (Standard Fast)</option>
+              <option value="gemini-1.5-pro">Gemini 1.5 Pro (Deep Multimodal Reasoning)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="api-key-info-callout">
+          <div class="callout-header">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="10"></circle>
+              <line x1="12" y1="16" x2="12" y2="12"></line>
+              <line x1="12" y1="8" x2="12.01" y2="8"></line>
+            </svg>
+            <span>Client-Side Privacy &amp; Fallback Notice</span>
+          </div>
+          <p class="callout-text">
+            Your API key is stored securely in your browser's <code>localStorage</code> and transmitted only to your private isolated session to query Google Gemini. If no API key is provided, AERO automatically uses deterministic spatial reasoning and rule-based trajectory synthesis.
+          </p>
+          <div class="callout-footer">
+            <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer" class="link-ai-studio">
+              Get a free API key from Google AI Studio &rarr;
+            </a>
+          </div>
+        </div>
+      </div>
+
+      <div class="ws-modal-footer">
+        <button type="button" class="btn-modal-reset" id="btn-clear-api-key">Clear Key</button>
+        <button type="button" class="btn-modal-done" id="save-settings-btn">Save &amp; Apply</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Workspace & Appearance Settings Modal -->
   <div id="modal-workspace-backdrop" class="modal-workspace-backdrop" style="display: none;">
     <div class="workspace-settings-dialog" role="dialog" aria-modal="true" aria-labelledby="ws-modal-title">
@@ -730,7 +830,7 @@
   <script src="/js/vendor/OrbitControls.js"></script>
   <!-- Application & Viewport Scripts -->
   <script src="/js/sim_canvas_3d.js?v=6.0"></script>
-  <script src="/js/app.js?v=7.0"></script>
+  <script src="/js/app.js?v=8.0"></script>
 </body>
 
 </html>

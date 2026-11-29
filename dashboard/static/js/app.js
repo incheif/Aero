@@ -1895,36 +1895,155 @@ document.addEventListener('DOMContentLoaded', () => {
       };
     }
 
-    // 10. Settings Modal Handlers (Preserved for future extensions)
+    // 10. Google Gemini VLA API Key & Model Configuration
     const settingsModal = document.getElementById('settings-modal');
     const openSettingsBtn = document.getElementById('open-settings-btn');
     const saveSettingsBtn = document.getElementById('save-settings-btn');
     const closeSettingsBtn = document.getElementById('close-settings-btn');
+    const btnClearApiKey = document.getElementById('btn-clear-api-key');
     const apiKeyInput = document.getElementById('api-key-input');
     const modelSelect = document.getElementById('model-select');
-
-    // Load saved settings if inputs exist
-    if (apiKeyInput) apiKeyInput.value = localStorage.getItem('GEMINI_API_KEY') || '';
-    if (modelSelect) modelSelect.value = localStorage.getItem('GEMINI_MODEL') || 'gemini-2.5-flash';
-
-    openSettingsBtn?.addEventListener('click', () => settingsModal?.classList.add('active'));
-    closeSettingsBtn?.addEventListener('click', () => settingsModal?.classList.remove('active'));
-
-    saveSettingsBtn?.addEventListener('click', () => {
-      if (apiKeyInput) localStorage.setItem('GEMINI_API_KEY', apiKeyInput.value.trim());
-      if (modelSelect) localStorage.setItem('GEMINI_MODEL', modelSelect.value);
-      settingsModal?.classList.remove('active');
-    });
-
-    // Test Key Handler
+    const headerKeyStatusDot = document.getElementById('header-key-status-dot');
+    const btnToggleKeyVis = document.getElementById('btn-toggle-key-visibility');
+    const keyVisIcon = document.getElementById('key-vis-icon');
     const testKeyBtn = document.getElementById('test-key-btn');
     const keyFeedback = document.getElementById('key-test-feedback');
 
+    function updateKeyStatusUI() {
+      const storedKey = (localStorage.getItem('GEMINI_API_KEY') || '').trim();
+      const storedModel = localStorage.getItem('GEMINI_MODEL') || 'gemini-2.5-flash';
+      if (headerKeyStatusDot) {
+        if (storedKey) {
+          headerKeyStatusDot.classList.add('active');
+          headerKeyStatusDot.setAttribute('title', `Gemini API Key: Configured & Active (${storedModel})`);
+        } else {
+          headerKeyStatusDot.classList.remove('active');
+          headerKeyStatusDot.setAttribute('title', 'Gemini API Key: Not configured (using deterministic fallback)');
+        }
+      }
+    }
+
+    function openKeySettingsModal() {
+      if (!settingsModal) return;
+      settingsModal.style.display = 'flex';
+      settingsModal.classList.add('active');
+      if (apiKeyInput) {
+        apiKeyInput.value = localStorage.getItem('GEMINI_API_KEY') || '';
+        setTimeout(() => apiKeyInput.focus(), 60);
+      }
+      if (modelSelect) {
+        modelSelect.value = localStorage.getItem('GEMINI_MODEL') || 'gemini-2.5-flash';
+      }
+      if (keyFeedback) {
+        const storedKey = (localStorage.getItem('GEMINI_API_KEY') || '').trim();
+        if (storedKey) {
+          keyFeedback.style.color = '#38bdf8';
+          keyFeedback.innerText = 'Key configured in local storage.';
+        } else {
+          keyFeedback.style.color = '#71717a';
+          keyFeedback.innerText = '';
+        }
+      }
+    }
+
+    function closeKeySettingsModal() {
+      if (!settingsModal) return;
+      settingsModal.style.display = 'none';
+      settingsModal.classList.remove('active');
+    }
+
+    // Toggle API Key password visibility
+    if (btnToggleKeyVis && apiKeyInput) {
+      btnToggleKeyVis.addEventListener('click', () => {
+        const isPassword = apiKeyInput.type === 'password';
+        apiKeyInput.type = isPassword ? 'text' : 'password';
+        if (keyVisIcon) {
+          if (isPassword) {
+            keyVisIcon.innerHTML = '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line>';
+          } else {
+            keyVisIcon.innerHTML = '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle>';
+          }
+        }
+      });
+    }
+
+    openSettingsBtn?.addEventListener('click', openKeySettingsModal);
+    closeSettingsBtn?.addEventListener('click', closeKeySettingsModal);
+
+    // Modal click backdrop to close
+    settingsModal?.addEventListener('click', (e) => {
+      if (e.target === settingsModal) closeKeySettingsModal();
+    });
+
+    // Keyboard shortcuts: Esc to close, Alt+K to toggle
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && settingsModal && settingsModal.style.display === 'flex') {
+        closeKeySettingsModal();
+      }
+      if ((e.altKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
+        e.preventDefault();
+        if (settingsModal && settingsModal.style.display === 'flex') {
+          closeKeySettingsModal();
+        } else {
+          openKeySettingsModal();
+        }
+      }
+    });
+
+    // Save Settings & Synchronize with Active Session
+    saveSettingsBtn?.addEventListener('click', async () => {
+      const keyVal = (apiKeyInput ? apiKeyInput.value.trim() : '');
+      const modelVal = (modelSelect ? modelSelect.value : 'gemini-2.5-flash');
+
+      if (keyVal) {
+        localStorage.setItem('GEMINI_API_KEY', keyVal);
+      } else {
+        localStorage.removeItem('GEMINI_API_KEY');
+      }
+      localStorage.setItem('GEMINI_MODEL', modelVal);
+
+      try {
+        await sessionFetch('/api/vla/set_key', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ api_key: keyVal, model: modelVal, session_id: sessionId }),
+        });
+      } catch (err) {
+        console.warn('[Google VLA] Could not sync key to session immediately:', err);
+      }
+
+      updateKeyStatusUI();
+      closeKeySettingsModal();
+    });
+
+    // Clear API Key Button
+    btnClearApiKey?.addEventListener('click', async () => {
+      if (apiKeyInput) apiKeyInput.value = '';
+      localStorage.removeItem('GEMINI_API_KEY');
+
+      try {
+        await sessionFetch('/api/vla/set_key', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ api_key: '', model: modelSelect ? modelSelect.value : 'gemini-2.5-flash', session_id: sessionId }),
+        });
+      } catch (err) {
+        console.warn('[Google VLA] Error clearing key on session:', err);
+      }
+
+      if (keyFeedback) {
+        keyFeedback.style.color = '#e2e8f0';
+        keyFeedback.innerText = 'Key cleared. Using deterministic spatial engine.';
+      }
+      updateKeyStatusUI();
+    });
+
+    // Test Key Connection Handler
     testKeyBtn?.addEventListener('click', async () => {
       const testKey = apiKeyInput ? apiKeyInput.value.trim() : '';
       if (!testKey) {
         if (keyFeedback) {
-          keyFeedback.style.color = '#a1a1aa';
+          keyFeedback.style.color = '#f87171';
           keyFeedback.innerText = 'Please enter an authorization key to test.';
         }
         return;
@@ -1933,8 +2052,8 @@ document.addEventListener('DOMContentLoaded', () => {
       testKeyBtn.disabled = true;
       testKeyBtn.innerText = 'Pinging...';
       if (keyFeedback) {
-        keyFeedback.style.color = '#a1a1aa';
-        keyFeedback.innerText = 'Testing connection...';
+        keyFeedback.style.color = '#38bdf8';
+        keyFeedback.innerText = 'Testing connection to Google Gemini...';
       }
 
       try {
@@ -1945,26 +2064,45 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         const data = await resp.json();
         if (data.valid) {
+          // Auto-save verified key to local storage
+          localStorage.setItem('GEMINI_API_KEY', testKey);
+          if (modelSelect) localStorage.setItem('GEMINI_MODEL', modelSelect.value);
+          updateKeyStatusUI();
+
           if (keyFeedback) {
-            keyFeedback.style.color = '#ffffff';
+            keyFeedback.style.color = '#4ade80';
             keyFeedback.innerText = '✓ ' + data.message;
           }
         } else {
           if (keyFeedback) {
-            keyFeedback.style.color = '#a1a1aa';
+            keyFeedback.style.color = '#f87171';
             keyFeedback.innerText = '✗ ' + (data.message || 'Validation failed');
           }
         }
       } catch (err) {
         if (keyFeedback) {
-          keyFeedback.style.color = '#a1a1aa';
+          keyFeedback.style.color = '#f87171';
           keyFeedback.innerText = '✗ Network error: ' + err.message;
         }
       } finally {
         testKeyBtn.disabled = false;
-        testKeyBtn.innerText = 'Test Key';
+        testKeyBtn.innerText = 'Test Connection';
       }
     });
+
+    // Synchronize initial stored key with active backend session on page load
+    (function initKeySessionSync() {
+      const initKey = (localStorage.getItem('GEMINI_API_KEY') || '').trim();
+      const initModel = localStorage.getItem('GEMINI_MODEL') || 'gemini-2.5-flash';
+      updateKeyStatusUI();
+      if (initKey) {
+        sessionFetch('/api/vla/set_key', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ api_key: initKey, model: initModel, session_id: sessionId }),
+        }).catch(() => {});
+      }
+    })();
 
     // 11. Sensor HUD Switcher: Live 30 FPS WebGL perspective cameras for OVERHEAD / WRIST / DEPTH,
     //     and backend 2D frontier map PNG polling for MAP mode.
