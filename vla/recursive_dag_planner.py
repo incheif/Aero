@@ -34,6 +34,11 @@ from simulation.constants import (
     stack_slot_y,
 )
 from vla.spatial_geometry import SpatialGeometryEngine, parse_multi_layer_spec
+from vla.motion_clearance import (
+    choose_collision_free_grasp,
+    find_accessible_cluster_blocker,
+    find_free_staging_slot,
+)
 
 
 @dataclass
@@ -54,7 +59,7 @@ class Subgoal:
     verification_criteria: Dict[str, Any] = field(default_factory=dict)
     recovery_strategy: str = "RETRY_PICK"
     retry_count: int = 0
-    max_retries: int = 3
+    max_retries: int = 5
     description: str = ""
 
     @property
@@ -164,9 +169,26 @@ class RecursiveDAGPlanner:
             # Sort descending by Y (highest first)
             elevated.sort(key=lambda x: -x[0])
 
+            reserved_unstack_slots: List[Tuple[float, float, float]] = []
+            sim_unstack_blocks = [
+                {
+                    "id": b.id if hasattr(b, "id") else b.get("id"),
+                    "position": list(b.position if hasattr(b, "position") else b.get("position", (0, 0, 0))),
+                    "is_grasped": b.is_grasped if hasattr(b, "is_grasped") else b.get("is_grasped", False),
+                }
+                for b in current_blocks
+            ]
             prev_sg_id = None
             for idx, (by, bid, bpos) in enumerate(elevated):
-                staging_slot = SAFE_STAGING_SLOTS[idx % len(SAFE_STAGING_SLOTS)]
+                staging_slot = find_free_staging_slot(
+                    sim_unstack_blocks,
+                    excluded_slots=reserved_unstack_slots,
+                    avoid_xz=(bpos[0], bpos[2]),
+                )
+                reserved_unstack_slots.append(staging_slot)
+                for sb in sim_unstack_blocks:
+                    if sb["id"] == bid:
+                        sb["position"] = list(staging_slot)
                 sg_id = f"unstack_{idx}_{bid}"
                 deps = [prev_sg_id] if prev_sg_id else []
                 sg = Subgoal(
@@ -341,6 +363,15 @@ class RecursiveDAGPlanner:
         # 4. Synthesize Subgoals and Calculate Prerequisite Dependencies
         created_subgoals: List[Subgoal] = []
         created_subgoal_ids: List[str] = []
+        reserved_staging_slots: List[Tuple[float, float, float]] = [tuple(s) for s in slots]
+        sim_blocks: Dict[str, Dict[str, Any]] = {}
+        moved_by_subgoal: Dict[str, str] = {}
+        for b in current_blocks:
+            b_id = b.id if hasattr(b, "id") else b.get("id")
+            b_pos = b.position if hasattr(b, "position") else b.get("position", (0, 0, 0))
+            b_gr = b.is_grasped if hasattr(b, "is_grasped") else b.get("is_grasped", False)
+            if b_id:
+                sim_blocks[b_id] = {"id": b_id, "position": list(b_pos), "is_grasped": b_gr}
 
         for order_idx, (orig_idx, target_slot) in enumerate(indexed_slots):
             block_id = assigned_blocks[order_idx]
@@ -370,7 +401,15 @@ class RecursiveDAGPlanner:
             for a_idx, above_id in enumerate(blocks_above):
                 clear_above_id = f"unstack_occlusion_{above_id}_for_{block_id}"
                 if clear_above_id not in self.subgoals:
-                    staging_slot = SAFE_STAGING_SLOTS[(order_idx + a_idx) % len(SAFE_STAGING_SLOTS)]
+                    above_pos = sim_blocks.get(above_id, {}).get("position", (0.0, 0.0, 0.0))
+                    staging_slot = find_free_staging_slot(
+                        list(sim_blocks.values()),
+                        excluded_slots=reserved_staging_slots,
+                        avoid_xz=(above_pos[0], above_pos[2]),
+                    )
+                    reserved_staging_slots.append(staging_slot)
+                    if above_id in sim_blocks:
+                        sim_blocks[above_id]["position"] = list(staging_slot)
                     above_deps = [prev_above_sg_id] if prev_above_sg_id else []
                     above_sg = Subgoal(
                         id=clear_above_id,
@@ -390,7 +429,8 @@ class RecursiveDAGPlanner:
                     self.subgoals[clear_above_id] = above_sg
                     created_subgoals.insert(0, above_sg)
                     prev_above_sg_id = clear_above_id
-                deps.append(clear_above_id)
+                if clear_above_id not in deps:
+                    deps.append(clear_above_id)
 
             # Prerequisite Check 2: Check if target slot is currently blocked by another ungrasped block
             for b in current_blocks:
@@ -407,6 +447,14 @@ class RecursiveDAGPlanner:
                         # Generate Prerequisite Clearance Subgoal
                         clear_id = f"clear_obstacle_{curr_b_id}"
                         if clear_id not in self.subgoals:
+                            staging_slot = find_free_staging_slot(
+                                list(sim_blocks.values()),
+                                excluded_slots=reserved_staging_slots,
+                                avoid_xz=(target_slot[0], target_slot[2]),
+                            )
+                            reserved_staging_slots.append(staging_slot)
+                            if curr_b_id in sim_blocks:
+                                sim_blocks[curr_b_id]["position"] = list(staging_slot)
                             clear_sg = Subgoal(
                                 id=clear_id,
                                 parent_id="root_task",
@@ -415,7 +463,7 @@ class RecursiveDAGPlanner:
                                 required_objects=[curr_b_id],
                                 parameters={
                                     "block_id": curr_b_id,
-                                    "staging_slot": list(SAFE_STAGING_SLOTS[(order_idx + 3) % len(SAFE_STAGING_SLOTS)]),
+                                    "staging_slot": list(staging_slot),
                                 },
                                 preconditions={"block_present": True, "gripper_free": True},
                                 desired_effects={"obstacle_cleared": True},
@@ -424,7 +472,100 @@ class RecursiveDAGPlanner:
                             )
                             self.subgoals[clear_id] = clear_sg
                             created_subgoals.insert(0, clear_sg)
-                        deps.append(clear_id)
+                        if clear_id not in deps:
+                            deps.append(clear_id)
+
+            # Prerequisite Check 3: Lateral confinement check (only when a neighbor is within 13.5cm)
+            if block_id in sim_blocks and not sim_blocks[block_id].get("is_grasped", False):
+                b_pos_cur = tuple(sim_blocks[block_id]["position"])
+                has_close_neighbor = any(
+                    bid != block_id
+                    and not bd.get("is_grasped", False)
+                    and math.hypot(bd["position"][0] - b_pos_cur[0], bd["position"][2] - b_pos_cur[2]) < 0.135
+                    for bid, bd in sim_blocks.items()
+                )
+                grasp_check = (
+                    choose_collision_free_grasp(
+                        b_pos_cur,
+                        list(sim_blocks.values()),
+                        block_id,
+                        allow_bias=True,
+                    )
+                    if has_close_neighbor
+                    else {"ok": True}
+                )
+                if not grasp_check["ok"]:
+                    # Check if a raw initial blocker already gets cleared by an earlier planned subgoal
+                    raw_pos = next(
+                        (
+                            tuple(b.position if hasattr(b, "position") else b.get("position", (0, 0, 0)))
+                            for b in current_blocks
+                            if (b.id if hasattr(b, "id") else b.get("id")) == block_id
+                        ),
+                        b_pos_cur,
+                    )
+                    for moved_bid, moved_sg_id in moved_by_subgoal.items():
+                        if moved_bid != block_id and moved_sg_id in self.subgoals and moved_sg_id not in deps:
+                            orig_b = next(
+                                (b for b in current_blocks if (b.id if hasattr(b, "id") else b.get("id")) == moved_bid),
+                                None,
+                            )
+                            if orig_b is not None:
+                                ox, _, oz = orig_b.position if hasattr(orig_b, "position") else orig_b.get("position", (0, 0, 0))
+                                if math.hypot(ox - raw_pos[0], oz - raw_pos[2]) < 0.14:
+                                    deps.append(moved_sg_id)
+                attempted_blockers: Set[str] = {block_id}
+                prev_clear_dep: Optional[str] = None
+                for peel_idx in range(2):
+                    grasp_check = choose_collision_free_grasp(
+                        tuple(sim_blocks[block_id]["position"]),
+                        list(sim_blocks.values()),
+                        block_id,
+                        allow_bias=True,
+                    )
+                    if grasp_check["ok"]:
+                        break
+                    blocker_info = find_accessible_cluster_blocker(
+                        block_id,
+                        list(sim_blocks.values()),
+                        attempted_blockers=attempted_blockers,
+                        excluded_slots=reserved_staging_slots,
+                    )
+                    if blocker_info is None:
+                        break
+                    blocker_id, staging_slot = blocker_info
+                    attempted_blockers.add(blocker_id)
+                    if blocker_id in moved_by_subgoal:
+                        continue
+                    clear_lat_id = f"clear_lateral_{blocker_id}_for_{order_idx}_{peel_idx}"
+                    if clear_lat_id not in self.subgoals:
+                        reserved_staging_slots.append(staging_slot)
+                        sim_blocks[blocker_id]["position"] = list(staging_slot)
+                        lat_deps = [prev_clear_dep] if prev_clear_dep else []
+                        lat_sg = Subgoal(
+                            id=clear_lat_id,
+                            parent_id="root_task",
+                            level=1,
+                            skill_type="CLEAR_OBSTACLE",
+                            required_objects=[blocker_id],
+                            parameters={
+                                "block_id": blocker_id,
+                                "staging_slot": list(staging_slot),
+                            },
+                            preconditions={"block_present": True, "gripper_free": True},
+                            desired_effects={"obstacle_cleared": True},
+                            dependencies=lat_deps,
+                            description=f"Clear lateral neighbor {blocker_id} obstructing grasp of {block_id}",
+                        )
+                        self.subgoals[clear_lat_id] = lat_sg
+                        created_subgoals.insert(0, lat_sg)
+                        prev_clear_dep = clear_lat_id
+                    if clear_lat_id not in deps:
+                        deps.append(clear_lat_id)
+
+            if block_id in sim_blocks:
+                sim_blocks[block_id]["position"] = list(target_slot)
+            moved_by_subgoal[block_id] = sg_id
 
             subgoal = Subgoal(
                 id=sg_id,

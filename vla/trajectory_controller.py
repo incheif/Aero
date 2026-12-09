@@ -160,14 +160,28 @@ class TrajectoryController:
             if not any(abs(fb - c) < 0.02 for c in candidates):
                 candidates.append(fb)
 
+        desired_roll = current_step.get("wrist_roll")
         # Compute IK targets for the interpolated setpoint along the 3D line segment
-        joint_targets = inverse_kinematics(tuple(self.current_setpoint), gripper=desired_gripper, candidate_pitches=candidates)
+        joint_targets = inverse_kinematics(
+            tuple(self.current_setpoint),
+            gripper=desired_gripper,
+            candidate_pitches=candidates,
+            wrist_roll=desired_roll,
+        )
 
         # Distance from actual current TCP to final step target
         actual_dx = target_pos[0] - current_tcp_pos[0]
         actual_dy = target_pos[1] - current_tcp_pos[1]
         actual_dz = target_pos[2] - current_tcp_pos[2]
         actual_dist = math.hypot(actual_dx, actual_dy, actual_dz)
+
+        # Wrist roll convergence check (ensures jaws finish spinning before descending into tight gaps)
+        roll_settled = True
+        if desired_roll is not None:
+            cur_roll = current_joints.get("wristRoll", 0.0)
+            roll_diff = abs(math.atan2(math.sin(cur_roll - desired_roll), math.cos(cur_roll - desired_roll)))
+            if roll_diff > 0.10:
+                roll_settled = False
 
         # Gripper physical state convergence check
         current_grip = current_joints.get("gripper", 0.0)
@@ -186,8 +200,8 @@ class TrajectoryController:
             if abs(current_grip - desired_gripper) > 0.12:
                 gripper_settled = False
 
-        # Check if setpoint reached target AND actual TCP is within arrival threshold AND gripper converged
-        arrival_threshold = 0.018  # 18mm acceptance radius
+        # Check if setpoint reached target AND actual TCP is within arrival threshold AND gripper/roll converged
+        arrival_threshold = float(current_step.get("arrival_tolerance", 0.018))
         setpoint_dist = math.hypot(
             target_pos[0] - self.current_setpoint[0],
             target_pos[1] - self.current_setpoint[1],
@@ -195,7 +209,7 @@ class TrajectoryController:
         )
         setpoint_at_target = setpoint_dist < 0.003
 
-        if setpoint_at_target and actual_dist <= arrival_threshold and gripper_settled:
+        if setpoint_at_target and actual_dist <= arrival_threshold and gripper_settled and roll_settled:
             self.dwell_counter += 1
             # Action-specific minimum dwell to guarantee physical contact stabilization
             if desired_gripper >= 0.85 or "GRIP" in action_name or "GRASP" in action_name:

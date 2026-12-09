@@ -26,7 +26,7 @@ class FailureDetectorAgent:
     def __init__(
         self,
         stall_tick_threshold: int = 180,        # 3.0 seconds at 60 Hz
-        deadlock_tick_threshold: int = 600,     # 10.0 seconds on single subgoal
+        deadlock_tick_threshold: int = 1200,    # 20.0 seconds on single subgoal (allows adaptive recovery)
         min_progress_distance_m: float = 0.003, # 3 mm minimum movement over window
     ):
         self.stall_tick_threshold = stall_tick_threshold
@@ -35,24 +35,36 @@ class FailureDetectorAgent:
 
         # State tracking
         self.last_tcp_pos: Optional[Tuple[float, float, float]] = None
+        self.last_joints: Optional[Dict[str, float]] = None
         self.stall_ticks: int = 0
         self.current_subgoal_id: Optional[str] = None
         self.subgoal_ticks: int = 0
         self.current_waypoint_idx: int = -1
         self.waypoint_ticks: int = 0
+        self.recovery_resets: int = 0
+        self.max_recovery_resets: int = 16
         self.is_monitoring: bool = False
         self.last_failure_report: Optional[Dict[str, Any]] = None
 
     def reset(self) -> None:
         """Resets all tracking counters for a new command session."""
         self.last_tcp_pos = None
+        self.last_joints = None
         self.stall_ticks = 0
         self.current_subgoal_id = None
         self.subgoal_ticks = 0
         self.current_waypoint_idx = -1
         self.waypoint_ticks = 0
+        self.recovery_resets = 0
         self.is_monitoring = False
         self.last_failure_report = None
+
+    def notify_recovery_action(self, reason: str = "") -> None:
+        """Resets short-term stall windows when the orchestrator engages an adaptive recovery maneuver."""
+        if self.recovery_resets < self.max_recovery_resets:
+            self.recovery_resets += 1
+            self.stall_ticks = 0
+            self.waypoint_ticks = 0
 
     def start_monitoring(self, instruction: str) -> None:
         """Signals that an active task has begun."""
@@ -136,12 +148,20 @@ class FailureDetectorAgent:
         if not tcp_data:
             return None
         cur_tcp = (float(tcp_data[0]), float(tcp_data[1]), float(tcp_data[2]))
+        raw_joints = getattr(sim, "joints", None) or snap.get("joints")
+        cur_joints = {k: float(v) for k, v in raw_joints.items()} if isinstance(raw_joints, dict) else None
 
         # ----------------------------------------------------------------------
         # Check 1: Robot Hanged / Motion Stalled (Arm supposed to move, but stationary)
         # ----------------------------------------------------------------------
         if self.last_tcp_pos is not None:
             dist_moved = math.dist(cur_tcp, self.last_tcp_pos)
+            active_wrist_or_grip = False
+            if cur_joints is not None and self.last_joints is not None:
+                roll_delta = abs(cur_joints.get("wristRoll", 0.0) - self.last_joints.get("wristRoll", 0.0))
+                grip_delta = abs(cur_joints.get("gripper", 0.0) - self.last_joints.get("gripper", 0.0))
+                if roll_delta > 0.008 or grip_delta > 0.012:
+                    active_wrist_or_grip = True
 
             # Determine where the robot is attempting to go
             target_pos = None
@@ -149,12 +169,15 @@ class FailureDetectorAgent:
                 target_pos = controller.target_pos
             elif orchestrator and hasattr(orchestrator, "active_subgoal") and orchestrator.active_subgoal:
                 sg_params = getattr(orchestrator.active_subgoal, "parameters", {})
-                target_pos = sg_params.get("target_slot")
+                target_pos = sg_params.get("target_slot") or sg_params.get("staging_slot")
 
             dist_to_target = math.dist(cur_tcp, target_pos) if target_pos else 0.0
 
             # If arm is far from target (> 15mm) but moved less than 0.5mm this tick
-            if dist_to_target > 0.015 and dist_moved < 0.0005:
+            # Ignore active in-place wristRoll orientation or gripper clamping motion
+            if active_wrist_or_grip:
+                self.stall_ticks = max(0, self.stall_ticks - 1)
+            elif dist_to_target > 0.015 and dist_moved < 0.0005:
                 self.stall_ticks += 1
             else:
                 self.stall_ticks = max(0, self.stall_ticks - 2)
@@ -176,6 +199,7 @@ class FailureDetectorAgent:
                 return report
 
         self.last_tcp_pos = cur_tcp
+        self.last_joints = cur_joints
 
         # ----------------------------------------------------------------------
         # Check 2: Controller Waypoint Timeout (Stopped in between on single waypoint)

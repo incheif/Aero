@@ -663,24 +663,6 @@ class UserSession:
         if self.is_paused:
             return None
 
-        # Failure Detector Agent: Continuous 60 Hz execution health & stall monitor
-        if not self.manual_mode:
-            active_ctrl = (
-                self.orchestrator.executor.controller
-                if self.orchestrator.is_task_active
-                else self.controller
-            )
-            fail_check = self.failure_detector.evaluate(
-                sim=self.sim,
-                controller=active_ctrl,
-                orchestrator=self.orchestrator,
-                is_color_seek=self.color_seek_active,
-                current_instruction=self.supervisor.current_instruction
-            )
-            if fail_check and fail_check.get("failed"):
-                self.handle_failure_detected(fail_check)
-                return None
-
         fk_data = self.sim.get_snapshot()["tcp"]["position"]
         tcp_pos = (fk_data[0], fk_data[1], fk_data[2])
 
@@ -688,6 +670,15 @@ class UserSession:
         if self.orchestrator.is_task_active and not self.manual_mode:
             orch_res = self.orchestrator.step_task(self.sim)
             self.latest_hjepa_residual = orch_res.get("residual", 0.0)
+            if orch_res.get("recovery_triggered"):
+                rec_reason = orch_res.get("recovery_reason") or "Adaptive re-planning engaged."
+                self.failure_detector.notify_recovery_action(rec_reason)
+                self.log_event(
+                    "vla",
+                    "ADAPTIVE RECOVERY",
+                    "Autonomous obstacle / stall avoidance triggered.",
+                    rec_reason,
+                )
             if orch_res.get("is_anomaly"):
                 self.hjepa_anomaly_count += 1
                 self.log_event(
@@ -827,6 +818,24 @@ class UserSession:
                 if not self.explorer.is_exploring:
                     self.vla_agent.latest_thought = "Exploration complete. 3D Semantic Spatial Memory fully mapped."
                     self.vla_agent.execution_status = "IDLE"
+
+        # Failure Detector Agent: Continuous 60 Hz execution health & stall monitor
+        if not self.manual_mode:
+            active_ctrl = (
+                self.orchestrator.executor.controller
+                if self.orchestrator.is_task_active
+                else self.controller
+            )
+            fail_check = self.failure_detector.evaluate(
+                sim=self.sim,
+                controller=active_ctrl,
+                orchestrator=self.orchestrator,
+                is_color_seek=self.color_seek_active,
+                current_instruction=self.supervisor.current_instruction
+            )
+            if fail_check and fail_check.get("failed"):
+                self.handle_failure_detected(fail_check)
+                return None
 
         # 3. Step physics simulation
         snapshot = self.sim.step(FIXED_DT)

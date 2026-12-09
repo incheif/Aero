@@ -26,6 +26,15 @@ from simulation.constants import (
 from simulation.kinematics import forward_kinematics
 from vla.trajectory_controller import TrajectoryController
 from vla.recursive_dag_planner import Subgoal
+from vla.motion_clearance import (
+    PICK_PITCH_CANDIDATES,
+    PLACE_PITCH_CANDIDATES,
+    choose_collision_free_grasp,
+    choose_collision_free_place,
+    compute_safe_hover_y,
+    find_free_staging_slot,
+    plan_clear_corridor_waypoints,
+)
 
 
 class PrimitiveSkillExecutor:
@@ -38,105 +47,340 @@ class PrimitiveSkillExecutor:
         self.step_dt = step_dt
         self.controller = TrajectoryController()
 
-    def subgoal_to_plan_steps(self, sim: Any, subgoal: Subgoal) -> List[Dict[str, Any]]:
-        """Compiles a high-level Subgoal into atomic physical trajectory waypoints."""
+    @staticmethod
+    def _build_pitch_list(preferred_pitch: float, fallbacks: List[float]) -> List[float]:
+        out = [float(preferred_pitch)]
+        for p in fallbacks:
+            if not any(abs(p - existing) < 0.03 for existing in out):
+                out.append(float(p))
+        return out
+
+    def subgoal_to_plan_steps(
+        self,
+        sim: Any,
+        subgoal: Subgoal,
+        disallow_pick_configs: Optional[List[Tuple[float, float]]] = None,
+        disallow_place_configs: Optional[List[Tuple[float, float]]] = None,
+        extra_hover_offset: float = 0.0,
+    ) -> List[Dict[str, Any]]:
+        """
+        Compiles a high-level Subgoal into collision-checked atomic trajectory waypoints.
+        Uses multi-angle wristRoll selection, dynamic stack-clearance altitude, and
+        corridor obstacle detouring without altering physical barriers.
+        """
         skill = subgoal.skill_type
         params = subgoal.parameters
         plan: List[Dict[str, Any]] = []
 
         snap = sim.get_snapshot()
-        cur_tcp = snap["tcp"]["position"]
-        hover_y = SAFE_HOVER_Y
+        blocks = snap["blocks"]
+        cur_tcp = tuple(float(v) for v in snap["tcp"]["position"])
+        cur_grip = float(snap["joints"].get("gripper", 0.0))
+        cur_roll = float(snap["joints"].get("wristRoll", 0.0))
+        grasped_id = snap.get("grasped_block_id")
 
-        pick_pitches = [-1.25, -1.0, -0.80, -1.45]
-        transit_pitches = [-0.80, -1.0, -0.60, -0.35, -0.12]
-        place_pitches = [-1.0, -0.80, -1.25, -1.35, -0.60, -0.12]
-
-        # If arm is currently below hover altitude, ascend vertically first to clear tabletop blocks
-        prefix_steps = []
-        if cur_tcp[1] < (hover_y - 0.025):
-            cur_grip = snap["joints"].get("gripper", 0.0)
-            prefix_steps.append({
-                "action": "ASCEND",
-                "target": [cur_tcp[0], hover_y, cur_tcp[2]],
-                "gripper": cur_grip,
-                "desc": "Ascend to safe hover altitude",
-                "dwell_ticks": 6,
-                "candidate_pitches": pick_pitches,
-            })
-
-        if skill in ("DEPOSIT", "PICK_AND_PLACE"):
+        if skill in ("DEPOSIT", "PICK_AND_PLACE", "CLEAR_OBSTACLE"):
             block_id = params["block_id"]
-            target_slot = params["target_slot"]
-            layer = params.get("layer", 0)
+            if skill == "CLEAR_OBSTACLE":
+                target_slot = params.get("target_slot") or params.get("staging_slot")
+                if not target_slot:
+                    target_slot = list(find_free_staging_slot(blocks))
+                layer = 0
+            else:
+                target_slot = params.get("target_slot") or params.get("staging_slot")
+                layer = int(params.get("layer", 0))
 
-            block_entry = next((b for b in snap["blocks"] if b["id"] == block_id), None)
-            if not block_entry:
+            block_entry = next((b for b in blocks if b["id"] == block_id), None)
+            if not block_entry or not target_slot:
                 return []
 
-            bx, by, bz = block_entry["position"]
-            tx, ty, tz = target_slot
+            bx, by, bz = (float(v) for v in block_entry["position"])
+            tx, ty, tz = (float(v) for v in target_slot)
 
-            # TCP pick altitude: 24.5mm above block center of mass (clears table by 1.7mm)
+            # 1. Select collision-free place pose & height above existing stack
+            place_plan = choose_collision_free_place(
+                (tx, ty, tz),
+                layer=layer,
+                blocks=blocks,
+                held_block_id=block_id,
+                disallow_configs=disallow_place_configs or (),
+            )
+            place_pitch = place_plan["pitch"]
+            place_roll = place_plan["wrist_roll"]
+            place_y = place_plan["place_y"]
+            place_hover_y = min(1.095, place_plan["place_hover_y"] + extra_hover_offset)
+            retract_y = min(1.095, place_plan["retract_y"] + extra_hover_offset)
+            place_pitches = self._build_pitch_list(place_pitch, PLACE_PITCH_CANDIDATES)
+            transit_pitches = self._build_pitch_list(place_pitch, PLACE_PITCH_CANDIDATES)
+
+            # 2. If recovery happens while ALREADY holding block_id, do NOT drop it!
+            # Lift cleanly to carry altitude, detour around obstacles, and place.
+            if grasped_id == block_id:
+                carry_hover_y = min(
+                    1.095,
+                    max(
+                        SAFE_HOVER_Y + extra_hover_offset,
+                        place_hover_y,
+                        compute_safe_hover_y(
+                            (cur_tcp[0], cur_tcp[2]),
+                            (tx, tz),
+                            blocks,
+                            has_grasped=True,
+                            exempt_ids={block_id},
+                        ) + extra_hover_offset,
+                    ),
+                )
+                if cur_tcp[1] < carry_hover_y - 0.020:
+                    plan.append({
+                        "action": "LIFT",
+                        "target": [cur_tcp[0], carry_hover_y, cur_tcp[2]],
+                        "gripper": 1.0,
+                        "wrist_roll": cur_roll,
+                        "desc": f"Lift {block_id} clear of obstacle",
+                        "dwell_ticks": 6,
+                        "candidate_pitches": transit_pitches,
+                    })
+                corridor_pts = plan_clear_corridor_waypoints(
+                    (cur_tcp[0], max(cur_tcp[1], carry_hover_y), cur_tcp[2]),
+                    (tx, place_hover_y, tz),
+                    gripper=1.0,
+                    pitch=place_pitch,
+                    wrist_roll=place_roll,
+                    blocks=blocks,
+                    grasped_block_id=block_id,
+                    exempt_ids=(),
+                )
+                for wp_idx, (wp_xyz, wp_pitch) in enumerate(corridor_pts):
+                    is_final = (wp_idx == len(corridor_pts) - 1)
+                    plan.append({
+                        "action": "TRANSIT",
+                        "target": [wp_xyz[0], wp_xyz[1], wp_xyz[2]],
+                        "gripper": 1.0,
+                        "wrist_roll": place_roll,
+                        "desc": f"Transit {block_id} to slot" if is_final else f"Detour {block_id} around obstacle",
+                        "dwell_ticks": 8 if is_final else 2,
+                        "arrival_tolerance": 0.018 if is_final else 0.028,
+                        "candidate_pitches": self._build_pitch_list(wp_pitch, PLACE_PITCH_CANDIDATES),
+                    })
+                if not corridor_pts or math.hypot(corridor_pts[-1][0][0] - tx, corridor_pts[-1][0][2] - tz) > 0.015:
+                    plan.append({
+                        "action": "TRANSIT",
+                        "target": [tx, place_hover_y, tz],
+                        "gripper": 1.0,
+                        "wrist_roll": place_roll,
+                        "desc": f"Align {block_id} above slot",
+                        "dwell_ticks": 6,
+                        "candidate_pitches": place_pitches,
+                    })
+                plan.extend([
+                    {"action": "PLACE", "target": [tx, place_y, tz], "gripper": 1.0, "wrist_roll": place_roll, "desc": f"Place {block_id} at slot", "dwell_ticks": 12, "candidate_pitches": place_pitches, "prefer_step_pitch": True},
+                    {"action": "RELEASE", "target": [tx, place_y, tz], "gripper": 0.0, "wrist_roll": place_roll, "desc": f"Release {block_id}", "dwell_ticks": 20, "candidate_pitches": place_pitches, "prefer_step_pitch": True},
+                    {"action": "RETRACT", "target": [tx, retract_y, tz], "gripper": 0.0, "wrist_roll": place_roll, "desc": "Retract clear of stack", "dwell_ticks": 8, "candidate_pitches": place_pitches},
+                ])
+                return plan
+
+            # 3. Normal / recovery pick-and-place (hand empty): select collision-free grasp orientation
+            grasp_plan = choose_collision_free_grasp(
+                (bx, by, bz),
+                blocks=blocks,
+                block_id=block_id,
+                hover_y=SAFE_HOVER_Y + extra_hover_offset,
+                disallow_configs=disallow_pick_configs or (),
+                allow_bias=True,
+            )
+            pick_pitch = grasp_plan["pitch"]
+            pick_roll = grasp_plan["wrist_roll"]
+            bias_x, bias_z = grasp_plan["bias_xz"]
+            pick_x = bx + bias_x
+            pick_z = bz + bias_z
             pick_y = by + 0.0245
+            pick_hover_y = min(1.095, max(SAFE_HOVER_Y, grasp_plan["hover_y"]) + extra_hover_offset)
+            pick_pitches = self._build_pitch_list(pick_pitch, PICK_PITCH_CANDIDATES)
 
-            # TCP place altitude: base pick height + layer * CUBE_SIZE
-            place_y = 0.772 + layer * CUBE_SIZE
+            empty_transit_y = min(
+                1.095,
+                max(
+                    pick_hover_y,
+                    cur_tcp[1],
+                    compute_safe_hover_y(
+                        (cur_tcp[0], cur_tcp[2]),
+                        (pick_x, pick_z),
+                        blocks,
+                        min_alt=pick_hover_y,
+                        has_grasped=False,
+                    ) + extra_hover_offset,
+                ),
+            )
 
-            plan = prefix_steps + [
-                {"action": "MOVE", "target": [bx, hover_y, bz], "gripper": 0.0, "desc": f"Hover above {block_id}", "dwell_ticks": 6, "candidate_pitches": pick_pitches, "prefer_step_pitch": True},
-                {"action": "APPROACH", "target": [bx, pick_y, bz], "gripper": 0.0, "desc": f"Descend to {block_id}", "dwell_ticks": 8, "candidate_pitches": pick_pitches, "prefer_step_pitch": True},
-                {"action": "GRASP", "target": [bx, pick_y, bz], "gripper": 1.0, "desc": f"Grasp {block_id}", "dwell_ticks": 25, "candidate_pitches": pick_pitches, "prefer_step_pitch": True},
-                {"action": "LIFT", "target": [bx, hover_y, bz], "gripper": 1.0, "desc": f"Compliant lift {block_id}", "dwell_ticks": 6, "candidate_pitches": transit_pitches},
-                {"action": "TRANSIT", "target": [tx, hover_y, tz], "gripper": 1.0, "desc": f"Transit {block_id} to slot", "dwell_ticks": 8, "candidate_pitches": transit_pitches},
-                {"action": "PLACE", "target": [tx, place_y, tz], "gripper": 1.0, "desc": f"Place {block_id} at slot", "dwell_ticks": 12, "candidate_pitches": place_pitches, "prefer_step_pitch": True},
-                {"action": "RELEASE", "target": [tx, place_y, tz], "gripper": 0.0, "desc": f"Release {block_id}", "dwell_ticks": 20, "candidate_pitches": place_pitches, "prefer_step_pitch": True},
-                {"action": "RETRACT", "target": [tx, hover_y, tz], "gripper": 0.0, "desc": f"Retract to safe hover", "dwell_ticks": 8, "candidate_pitches": transit_pitches},
-            ]
+            # First rise straight out of current pocket if below safe corridor height
+            if cur_tcp[1] < (empty_transit_y - 0.020):
+                asc_pitches = self._build_pitch_list(-0.80 if empty_transit_y > 0.96 else -1.0, PLACE_PITCH_CANDIDATES + PICK_PITCH_CANDIDATES)
+                plan.append({
+                    "action": "ASCEND",
+                    "target": [cur_tcp[0], empty_transit_y, cur_tcp[2]],
+                    "gripper": 0.0 if grasped_id is None else cur_grip,
+                    "wrist_roll": cur_roll,
+                    "desc": "Ascend to safe hover altitude",
+                    "dwell_ticks": 4,
+                    "arrival_tolerance": 0.024,
+                    "candidate_pitches": asc_pitches,
+                })
 
-        elif skill == "CLEAR_OBSTACLE":
-            block_id = params["block_id"]
-            staging_slot = params.get("staging_slot", list(SAFE_STAGING_SLOTS[0]))
-            subgoal_copy = copy.deepcopy(subgoal)
-            subgoal_copy.skill_type = "DEPOSIT"
-            subgoal_copy.parameters["target_slot"] = staging_slot
-            subgoal_copy.parameters["block_id"] = block_id
-            return self.subgoal_to_plan_steps(sim, subgoal_copy)
+            # Collision-free empty corridor to hover directly above target block
+            approach_start = (cur_tcp[0], max(cur_tcp[1], empty_transit_y), cur_tcp[2])
+            move_pts: List[Tuple[Tuple[float, float, float], float]] = []
+            if math.hypot(approach_start[0] - pick_x, approach_start[2] - pick_z) > 0.020:
+                move_pts = plan_clear_corridor_waypoints(
+                    approach_start,
+                    (pick_x, pick_hover_y, pick_z),
+                    gripper=0.0,
+                    pitch=pick_pitch,
+                    wrist_roll=pick_roll,
+                    blocks=blocks,
+                    grasped_block_id=None,
+                    exempt_ids=(),
+                )
+                for wp_idx, (wp_xyz, wp_pitch) in enumerate(move_pts):
+                    is_final = (wp_idx == len(move_pts) - 1)
+                    plan.append({
+                        "action": "MOVE",
+                        "target": [wp_xyz[0], wp_xyz[1], wp_xyz[2]],
+                        "gripper": 0.0,
+                        "wrist_roll": pick_roll,
+                        "desc": f"Hover & align above {block_id}" if is_final else f"Detour toward {block_id}",
+                        "dwell_ticks": 6 if is_final else 2,
+                        "arrival_tolerance": 0.018 if is_final else 0.028,
+                        "candidate_pitches": self._build_pitch_list(wp_pitch, pick_pitches),
+                        "prefer_step_pitch": is_final,
+                    })
+
+            # Guarantee exact hover alignment at pick_hover_y with pick_roll converged before descending
+            if not move_pts or math.dist(move_pts[-1][0], (pick_x, pick_hover_y, pick_z)) > 0.015:
+                plan.append({
+                    "action": "MOVE",
+                    "target": [pick_x, pick_hover_y, pick_z],
+                    "gripper": 0.0,
+                    "wrist_roll": pick_roll,
+                    "desc": f"Hover above {block_id}",
+                    "dwell_ticks": 4,
+                    "candidate_pitches": pick_pitches,
+                    "prefer_step_pitch": True,
+                })
+            plan.append({
+                "action": "APPROACH",
+                "target": [pick_x, pick_y, pick_z],
+                "gripper": 0.0,
+                "wrist_roll": pick_roll,
+                "desc": f"Descend to {block_id}",
+                "dwell_ticks": 5,
+                "candidate_pitches": pick_pitches,
+                "prefer_step_pitch": True,
+            })
+            plan.append({
+                "action": "GRASP",
+                "target": [pick_x, pick_y, pick_z],
+                "gripper": 1.0,
+                "wrist_roll": pick_roll,
+                "desc": f"Grasp {block_id}",
+                "dwell_ticks": 22,
+                "candidate_pitches": pick_pitches,
+                "prefer_step_pitch": True,
+            })
+
+            # Carry lift & collision-free transit over all stacks to destination
+            carry_hover_y = min(
+                1.095,
+                max(
+                    pick_hover_y,
+                    place_hover_y,
+                    compute_safe_hover_y(
+                        (pick_x, pick_z),
+                        (tx, tz),
+                        blocks,
+                        has_grasped=True,
+                        exempt_ids={block_id},
+                    ) + extra_hover_offset,
+                ),
+            )
+            plan.append({
+                "action": "LIFT",
+                "target": [pick_x, carry_hover_y, pick_z],
+                "gripper": 1.0,
+                "wrist_roll": pick_roll,
+                "desc": f"Compliant lift {block_id}",
+                "dwell_ticks": 4,
+                "candidate_pitches": self._build_pitch_list(pick_pitch, PLACE_PITCH_CANDIDATES),
+            })
+
+            transit_pts = plan_clear_corridor_waypoints(
+                (pick_x, carry_hover_y, pick_z),
+                (tx, place_hover_y, tz),
+                gripper=1.0,
+                pitch=place_pitch,
+                wrist_roll=place_roll,
+                blocks=blocks,
+                grasped_block_id=block_id,
+                exempt_ids=(),
+            )
+            for wp_idx, (wp_xyz, wp_pitch) in enumerate(transit_pts):
+                is_final = (wp_idx == len(transit_pts) - 1)
+                plan.append({
+                    "action": "TRANSIT",
+                    "target": [wp_xyz[0], wp_xyz[1], wp_xyz[2]],
+                    "gripper": 1.0,
+                    "wrist_roll": place_roll,
+                    "desc": f"Transit {block_id} to slot" if is_final else f"Detour {block_id} around obstacle",
+                    "dwell_ticks": 4 if is_final else 2,
+                    "arrival_tolerance": 0.018 if is_final else 0.028,
+                    "candidate_pitches": self._build_pitch_list(wp_pitch, PLACE_PITCH_CANDIDATES),
+                    "prefer_step_pitch": is_final,
+                })
+
+            if not transit_pts or math.dist(transit_pts[-1][0], (tx, place_hover_y, tz)) > 0.015:
+                plan.append({
+                    "action": "TRANSIT",
+                    "target": [tx, place_hover_y, tz],
+                    "gripper": 1.0,
+                    "wrist_roll": place_roll,
+                    "desc": f"Align {block_id} over slot",
+                    "dwell_ticks": 4,
+                    "candidate_pitches": place_pitches,
+                })
+            plan.extend([
+                {"action": "PLACE", "target": [tx, place_y, tz], "gripper": 1.0, "wrist_roll": place_roll, "desc": f"Place {block_id} at slot", "dwell_ticks": 8, "candidate_pitches": place_pitches, "prefer_step_pitch": True},
+                {"action": "RELEASE", "target": [tx, place_y, tz], "gripper": 0.0, "wrist_roll": place_roll, "desc": f"Release {block_id}", "dwell_ticks": 18, "candidate_pitches": place_pitches, "prefer_step_pitch": True},
+                {"action": "RETRACT", "target": [tx, retract_y, tz], "gripper": 0.0, "wrist_roll": place_roll, "desc": "Retract to safe hover", "dwell_ticks": 4, "candidate_pitches": place_pitches},
+            ])
 
         elif skill == "APPROACH_GRASP":
             block_id = params["block_id"]
-            snap = sim.get_snapshot()
-            block_entry = next((b for b in snap["blocks"] if b["id"] == block_id), None)
+            block_entry = next((b for b in blocks if b["id"] == block_id), None)
             if not block_entry:
                 return []
-            bx, by, bz = block_entry["position"]
+            bx, by, bz = (float(v) for v in block_entry["position"])
+            grasp_plan = choose_collision_free_grasp((bx, by, bz), blocks=blocks, block_id=block_id)
+            pick_roll = grasp_plan["wrist_roll"]
+            pick_pitch = grasp_plan["pitch"]
+            px = bx + grasp_plan["bias_xz"][0]
+            pz = bz + grasp_plan["bias_xz"][1]
             pick_y = by + 0.0245
+            pick_pitches = self._build_pitch_list(pick_pitch, PICK_PITCH_CANDIDATES)
             plan = [
-                {"action": "MOVE", "target": [bx, SAFE_HOVER_Y, bz], "gripper": 0.0, "desc": f"Hover above {block_id}", "dwell_ticks": 6, "candidate_pitches": pick_pitches},
-                {"action": "APPROACH", "target": [bx, pick_y, bz], "gripper": 0.0, "desc": f"Descend to {block_id}", "dwell_ticks": 8, "candidate_pitches": pick_pitches},
-                {"action": "GRASP", "target": [bx, pick_y, bz], "gripper": 1.0, "desc": f"Grasp {block_id}", "dwell_ticks": 25, "candidate_pitches": pick_pitches},
+                {"action": "MOVE", "target": [px, SAFE_HOVER_Y, pz], "gripper": 0.0, "wrist_roll": pick_roll, "desc": f"Hover above {block_id}", "dwell_ticks": 6, "candidate_pitches": pick_pitches, "prefer_step_pitch": True},
+                {"action": "APPROACH", "target": [px, pick_y, pz], "gripper": 0.0, "wrist_roll": pick_roll, "desc": f"Descend to {block_id}", "dwell_ticks": 8, "candidate_pitches": pick_pitches, "prefer_step_pitch": True},
+                {"action": "GRASP", "target": [px, pick_y, pz], "gripper": 1.0, "wrist_roll": pick_roll, "desc": f"Grasp {block_id}", "dwell_ticks": 25, "candidate_pitches": pick_pitches, "prefer_step_pitch": True},
             ]
 
         elif skill == "COMPLIANT_LIFT":
-            snap = sim.get_snapshot()
-            tcp_pos = snap["tcp"]["position"]
             plan = [
-                {"action": "LIFT", "target": [tcp_pos[0], SAFE_HOVER_Y, tcp_pos[2]], "gripper": 1.0, "desc": "Compliant lift", "dwell": 8},
-            ]
-            tcp_pos = snap["tcp"]["position"]
-            plan = [
-                {"action": "LIFT", "target": [tcp_pos[0], SAFE_HOVER_Y, tcp_pos[2]], "gripper": 1.0, "desc": "Compliant lift", "dwell": 8, "candidate_pitches": vertical_pitches},
-            ]
-            tcp_pos = snap["tcp"]["position"]
-            plan = [
-                {"action": "LIFT", "target": [tcp_pos[0], SAFE_HOVER_Y, tcp_pos[2]], "gripper": 1.0, "desc": "Compliant lift", "dwell": 8},
+                {"action": "LIFT", "target": [cur_tcp[0], SAFE_HOVER_Y, cur_tcp[2]], "gripper": 1.0, "desc": "Compliant lift", "dwell_ticks": 8},
             ]
 
         elif skill == "TRANSIT":
             target_pos = params["target_pos"]
             gripper_cmd = params.get("gripper", 1.0)
             plan = [
-                {"action": "TRANSIT", "target": list(target_pos), "gripper": gripper_cmd, "desc": "Transit waypoint", "dwell": 8},
+                {"action": "TRANSIT", "target": list(target_pos), "gripper": gripper_cmd, "desc": "Transit waypoint", "dwell_ticks": 8},
             ]
 
         return plan
