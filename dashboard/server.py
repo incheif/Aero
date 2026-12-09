@@ -10,6 +10,7 @@ private robot arm, physics environment, execution logs, and telemetry stream.
 import os
 import sys
 import io
+import re
 import asyncio
 import time
 from typing import Dict, Any, Optional, Set
@@ -60,6 +61,7 @@ from vla.semantic_mapper import SemanticSpatialMapper
 from vla.frontier_explorer import TabletopFrontierExplorer
 from vla.target_grounding import TargetGrounder
 from vla.execution_monitor import ExecutionMonitor
+from vla.cost_tracker import DEFAULT_MODEL, redact_api_key, sanitize_api_key
 from vla.google_vla_agent import GoogleVLAAgent
 from vla.trajectory_controller import TrajectoryController
 from vla.color_seek_policy import ColorSeekPolicy, find_blobs
@@ -78,7 +80,7 @@ SESSION_MAX_DURATION = 25 * 60  # 25 minutes (1500 seconds) auto-suspension time
 class CommandRequest(BaseModel):
     command: str
     api_key: Optional[str] = None
-    model: Optional[str] = "gemini-2.5-flash"
+    model: Optional[str] = DEFAULT_MODEL
     session_id: Optional[str] = None
 
 class PauseRequest(BaseModel):
@@ -95,13 +97,23 @@ class ChatRequest(BaseModel):
 
 class TestKeyRequest(BaseModel):
     api_key: str
-    model: Optional[str] = "gemini-2.5-flash"
+    model: Optional[str] = DEFAULT_MODEL
     session_id: Optional[str] = None
 
 class SetKeyRequest(BaseModel):
-    api_key: str
-    model: Optional[str] = "gemini-2.5-flash"
+    api_key: str = ""
+    model: Optional[str] = DEFAULT_MODEL
     session_id: Optional[str] = None
+
+
+_MODEL_NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{1,63}$")
+
+
+def validate_model_name(model_name: Optional[str]) -> str:
+    cleaned = (model_name or "").strip()
+    if cleaned and _MODEL_NAME_RE.match(cleaned):
+        return cleaned
+    return DEFAULT_MODEL
 
 class TeleopRequest(BaseModel):
     joints: Optional[Dict[str, float]] = None
@@ -124,7 +136,8 @@ class UserSession:
         self.target_grounder = TargetGrounder(self.mapper)
         self.execution_monitor = ExecutionMonitor()
         self.explorer = TabletopFrontierExplorer()
-        self.vla_agent = GoogleVLAAgent()
+        # Web sessions require explicit per-session BYOK; never inherit host .env credentials
+        self.vla_agent = GoogleVLAAgent(api_key="")
         self.controller = TrajectoryController()
         self.color_seek = ColorSeekPolicy()
         self.orchestrator = ClosedLoopRecoveryOrchestrator()
@@ -194,12 +207,17 @@ class UserSession:
             self.pending_logs.pop(0)
         return entry
 
+    def clear_secrets(self):
+        """Wipes session-scoped credentials and redacted API state from memory."""
+        self.vla_agent.set_api_key("")
+
     async def suspend(self, reason: str = "Session auto-suspended after 25 minutes to conserve cloud bandwidth."):
         """Suspends the session to halt continuous physics streaming and bandwidth consumption."""
         if self.is_suspended:
             return
         self.is_suspended = True
         self.suspension_reason = reason
+        self.clear_secrets()
         self.controller.stop()
         self.color_seek_active = False
         self.explorer.is_exploring = False
@@ -247,6 +265,7 @@ class UserSession:
         self.orchestrator.stop_task()
         self.color_seek_active = False
         self.explorer.is_exploring = False
+        self.clear_secrets()
 
     def close_connections_sync(self, reason: str = "Maximum of 5 sessions reached. Earliest connection closed."):
         """Synchronously schedules WebSocket closure in active event loop, if running."""
@@ -259,6 +278,7 @@ class UserSession:
             self.color_seek_active = False
             self.explorer.is_exploring = False
             self.websockets.clear()
+            self.clear_secrets()
 
     def resume(self):
         """Resumes a suspended session and resets the 25-minute timer."""
@@ -645,9 +665,14 @@ class UserSession:
 
         # Failure Detector Agent: Continuous 60 Hz execution health & stall monitor
         if not self.manual_mode:
+            active_ctrl = (
+                self.orchestrator.executor.controller
+                if self.orchestrator.is_task_active
+                else self.controller
+            )
             fail_check = self.failure_detector.evaluate(
                 sim=self.sim,
-                controller=self.controller,
+                controller=active_ctrl,
                 orchestrator=self.orchestrator,
                 is_color_seek=self.color_seek_active,
                 current_instruction=self.supervisor.current_instruction
@@ -1003,6 +1028,7 @@ class SessionManager:
             if sid != "default" and not sess.websockets and not sess.controller.is_active:
                 if (now - sess.last_active) > max_idle_seconds:
                     print(f"[*] Reclaiming idle session: {sid}")
+                    sess.clear_secrets()
                     del self.sessions[sid]
 
 
@@ -1188,27 +1214,41 @@ async def websocket_endpoint(websocket: WebSocket):
 @app.post("/api/vla/test_key")
 async def api_test_key(req: TestKeyRequest, request: Request):
     sid = extract_session_id(request, req.session_id)
+    if sid == "default":
+        raise HTTPException(
+            status_code=400,
+            detail="Explicit session_id is required so API keys stay isolated to your session.",
+        )
     sess = session_manager.get_or_create(sid)
-    if req.model:
-        sess.vla_agent.model_name = req.model
-    valid, message = sess.vla_agent.test_api_key(req.api_key)
+    target_model = validate_model_name(req.model) if req.model else sess.vla_agent.model_name
+    valid, message = sess.vla_agent.test_api_key(req.api_key, model_name=target_model)
     if valid:
+        sess.vla_agent.set_model(target_model)
         sess.vla_agent.set_api_key(req.api_key)
-    return {"valid": valid, "message": message}
+    return {
+        "valid": valid,
+        "model": sess.vla_agent.model_name,
+        "message": redact_api_key(message, req.api_key),
+    }
 
 
 @app.post("/api/vla/set_key")
 async def api_set_key(req: SetKeyRequest, request: Request):
     sid = extract_session_id(request, req.session_id)
+    if sid == "default":
+        raise HTTPException(
+            status_code=400,
+            detail="Explicit session_id is required so API keys stay isolated to your session.",
+        )
     sess = session_manager.get_or_create(sid)
     if req.model:
-        sess.vla_agent.model_name = req.model
+        sess.vla_agent.set_model(validate_model_name(req.model))
     sess.vla_agent.set_api_key(req.api_key)
     return {
         "status": "ok",
         "has_key": bool(sess.vla_agent.api_key),
         "model": sess.vla_agent.model_name,
-        "message": "API key successfully updated." if sess.vla_agent.api_key else "API key cleared.",
+        "message": "API key bound to your session only." if sess.vla_agent.api_key else "Session API key cleared.",
     }
 
 
@@ -1218,12 +1258,20 @@ async def api_command(req: CommandRequest, request: Request):
     sess = session_manager.get_or_create(sid)
     if sess.is_suspended:
         sess.resume()
-    if req.api_key:
-        sess.vla_agent.set_api_key(req.api_key)
     if req.model:
-        sess.vla_agent.model_name = req.model
+        sess.vla_agent.set_model(validate_model_name(req.model))
 
-    res = await sess.handle_vla_command(req.command)
+    clean_req_key = sanitize_api_key(req.api_key)
+    prev_default_key = sess.vla_agent.api_key if sid == "default" else None
+    if clean_req_key:
+        sess.vla_agent.set_api_key(clean_req_key)
+
+    try:
+        res = await sess.handle_vla_command(req.command)
+    finally:
+        # Never leave a caller-provided API key persisted in the shared "default" fallback session
+        if sid == "default" and clean_req_key:
+            sess.vla_agent.set_api_key(prev_default_key or "")
     return res
 
 

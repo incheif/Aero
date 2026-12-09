@@ -1,0 +1,401 @@
+/*
+ * AERO Design System Tokens
+ * Precision Robotics Workstation Language
+ * Shared across Home Portal, Robotics Studio, Internal Anatomy, and Execution Stream.
+ */
+
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap');
+
+:root,
+[data-theme="graphite"],
+[data-theme="dark"],
+[data-theme="monochrome"],
+[data-theme="cyberpunk"],
+[data-theme="emerald-synth"],
+[data-theme="electric-indigo"] {
+  color-scheme: dark;
+
+  /* Surface hierarchy — matte anodized graphite (no pure #000) */
+  --surface-0: #0c0d10;
+  --surface-1: #13151a;
+  --surface-2: #191c23;
+  --surface-3: #21252f;
+  --surface-inset: #090a0d;
+  --surface-overlay: rgba(15, 17, 22, 0.90);
+
+  /* Hairline & structural borders */
+  --border-subtle: rgba(226, 232, 240, 0.08);
+  --border-default: rgba(226, 232, 240, 0.13);
+  --border-strong: rgba(226, 232, 240, 0.22);
+
+  /* Typography ink hierarchy (no pure #fff flood) */
+  --ink-primary: #f1f3f7;
+  --ink-secondary: #a4acb9;
+  --ink-muted: #707887;
+  --ink-faint: #4b5260;
+
+  /* Signature accent — calibrated telemetry cyan */
+  --accent: #38bdf8;
+  --accent-hover: #7dd3fc;
+  --accent-ink: #07131a;
+  --accent-rgb: 56, 189, 248;
+  --accent-subtle: rgba(56, 189, 248, 0.11);
+  --accent-border: rgba(56, 189, 248, 0.34);
+  --accent-focus: #7dd3fc;
+
+  /* Semantic hardware & execution status */
+  --status-ok: #22c55e;
+  --status-ok-bg: rgba(34, 197, 94, 0.11);
+  --status-ok-border: rgba(34, 197, 94, 0.32);
+
+  --status-warn: #f59e0b;
+  --status-warn-bg: rgba(245, 158, 11, 0.11);
+  --status-warn-border: rgba(245, 158, 11, 0.32);
+
+  --status-danger: #ef4444;
+  --status-danger-bg: rgba(239, 68, 68, 0.11);
+  --status-danger-border: rgba(239, 68, 68, 0.34);
+
+  --status-info: #38bdf8;
+  --status-info-bg: rgba(56, 189, 248, 0.11);
+  --status-info-border: rgba(56, 189, 248, 0.32);
+
+  /* Typography families (2+1 system) */
+  --font-display: 'Space Grotesk', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Type scale */
+  --text-2xs: 0.6875rem;
+  /* 11px */
+  --text-xs: 0.75rem;
+  /* 12px */
+  --text-sm: 0.8125rem;
+  /* 13px */
+  --text-base: 0.9375rem;
+  /* 15px */
+  --text-md: 1rem;
+  /* 16px */
+  --text-lg: 1.125rem;
+  /* 18px */
+  --text-xl: 1.375rem;
+  /* 22px */
+  --text-2xl: 1.75rem;
+  /* 28px */
+  --text-3xl: 2.375rem;
+  /* 38px */
+
+  /* 4pt spacing scale */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* Radii — precision hardware chamfer */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 9999px;
+
+  /* Elevation (restraint: crisp shadows & surface lightness steps) */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.32);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.44);
+  --shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.62);
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-fast: 120ms;
+  --dur-base: 200ms;
+  --dur-slow: 320ms;
+  --duration-fast: var(--dur-fast);
+  --duration-normal: var(--dur-base);
+
+  /* Layout & Z-index hierarchy */
+  --header-height: 52px;
+  --z-canvas: 1;
+  --z-base: 1;
+  --z-raised: 10;
+  --z-sticky: 40;
+  --z-overlay: 50;
+  --z-dropdown: 100;
+  --z-panel: 120;
+  --z-header: 200;
+  --z-modal: 400;
+  --z-toast: 500;
+
+  /* Semantic & Component Surface Aliases */
+  --bg-void: var(--surface-0);
+  --bg-surface: var(--surface-1);
+  --bg-elevated: var(--surface-2);
+  --bg-hover: var(--surface-2);
+  --bg-active: var(--surface-3);
+  --bg-glass: var(--surface-overlay);
+  --text-primary: var(--ink-primary);
+  --text-secondary: var(--ink-secondary);
+  --text-muted: var(--ink-muted);
+  --text-on-accent: var(--accent-ink);
+  --accent-soft: var(--accent-subtle);
+  --shadow-xs: var(--shadow-sm);
+
+  /* Legacy alias mappings for seamless JS/component compatibility */
+  --bg-primary: var(--surface-0);
+  --bg-secondary: var(--surface-1);
+  --bg-card: var(--surface-1);
+  --bg-card-hover: var(--surface-2);
+  --border-glass: var(--border-subtle);
+  --border-glass-bright: var(--border-strong);
+  --accent-color: var(--accent);
+  --text-main: var(--ink-primary);
+  --text-dim: var(--ink-muted);
+  --mono-white: #f1f3f7;
+  --mono-100: #e2e6ed;
+  --mono-200: #c8cfd9;
+  --mono-300: #a4acb9;
+  --mono-400: #7e8796;
+  --mono-500: #5c6473;
+  --mono-600: #3e4552;
+  --mono-700: #2a2f39;
+  --mono-800: #1e222a;
+  --mono-900: #13151a;
+  --mono-950: #0c0d10;
+  --radius-full: var(--radius-pill);
+  --shadow-card: var(--shadow-md);
+}
+
+/* Theme 2: Midnight Navy */
+[data-theme="midnight"],
+[data-theme="high-contrast"] {
+  color-scheme: dark;
+  --surface-0: #080d18;
+  --surface-1: #0f1729;
+  --surface-2: #162139;
+  --surface-3: #1e2c4a;
+  --surface-inset: #060a12;
+  --surface-overlay: rgba(12, 19, 34, 0.92);
+
+  --border-subtle: rgba(148, 175, 214, 0.10);
+  --border-default: rgba(148, 175, 214, 0.16);
+  --border-strong: rgba(148, 175, 214, 0.28);
+
+  --ink-primary: #eef3fb;
+  --ink-secondary: #9fb0c9;
+  --ink-muted: #6c7f9d;
+  --ink-faint: #465773;
+
+  --accent: #60a5fa;
+  --accent-hover: #93c5fd;
+  --accent-ink: #071122;
+  --accent-rgb: 96, 165, 250;
+  --accent-subtle: rgba(96, 165, 250, 0.12);
+  --accent-border: rgba(96, 165, 250, 0.36);
+  --accent-focus: #93c5fd;
+}
+
+/* Theme 3: Light Precision (Cool Engineered Aluminum) */
+[data-theme="light"] {
+  color-scheme: light;
+  --surface-0: #eaeef3;
+  --surface-1: #ffffff;
+  --surface-2: #eef2f6;
+  --surface-3: #e2e8f0;
+  --surface-inset: #f1f5f9;
+  --surface-overlay: rgba(255, 255, 255, 0.94);
+
+  --border-subtle: rgba(15, 23, 42, 0.08);
+  --border-default: rgba(15, 23, 42, 0.13);
+  --border-strong: rgba(15, 23, 42, 0.24);
+
+  --ink-primary: #0f172a;
+  --ink-secondary: #475569;
+  --ink-muted: #64748b;
+  --ink-faint: #94a3b8;
+
+  --accent: #0284c7;
+  --accent-hover: #0369a1;
+  --accent-ink: #ffffff;
+  --accent-rgb: 2, 132, 199;
+  --accent-subtle: rgba(2, 132, 199, 0.09);
+  --accent-border: rgba(2, 132, 199, 0.30);
+  --accent-focus: #0284c7;
+
+  --status-ok: #15803d;
+  --status-ok-bg: rgba(21, 128, 61, 0.08);
+  --status-ok-border: rgba(21, 128, 61, 0.26);
+
+  --status-warn: #b45309;
+  --status-warn-bg: rgba(180, 83, 9, 0.08);
+  --status-warn-border: rgba(180, 83, 9, 0.28);
+
+  --status-danger: #dc2626;
+  --status-danger-bg: rgba(220, 38, 38, 0.08);
+  --status-danger-border: rgba(220, 38, 38, 0.28);
+
+  --status-info: #0284c7;
+  --status-info-bg: rgba(2, 132, 199, 0.08);
+  --status-info-border: rgba(2, 132, 199, 0.28);
+
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-md: 0 4px 16px rgba(15, 23, 42, 0.07), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-lg: 0 16px 36px rgba(15, 23, 42, 0.12);
+
+  --mono-white: #0f172a;
+  --mono-100: #1e293b;
+  --mono-200: #334155;
+  --mono-300: #475569;
+  --mono-400: #64748b;
+  --mono-500: #94a3b8;
+  --mono-600: #cbd5e1;
+  --mono-700: #e2e8f0;
+  --mono-800: #f1f5f9;
+  --mono-900: #f8fafc;
+  --mono-950: #ffffff;
+}
+
+/* Theme 4: Solar Daylight (Warm Alabaster Lab) */
+[data-theme="solar-light"],
+[data-theme="solar-amber"] {
+  color-scheme: light;
+  --surface-0: #f5f2eb;
+  --surface-1: #fcfbf8;
+  --surface-2: #f1ede4;
+  --surface-3: #e7e1d5;
+  --surface-inset: #efeae0;
+  --surface-overlay: rgba(252, 251, 248, 0.94);
+
+  --border-subtle: rgba(68, 54, 34, 0.09);
+  --border-default: rgba(68, 54, 34, 0.15);
+  --border-strong: rgba(68, 54, 34, 0.26);
+
+  --ink-primary: #1c1917;
+  --ink-secondary: #57534e;
+  --ink-muted: #78716c;
+  --ink-faint: #a8a29e;
+
+  --accent: #b45309;
+  --accent-hover: #92400e;
+  --accent-ink: #ffffff;
+  --accent-rgb: 180, 83, 9;
+  --accent-subtle: rgba(180, 83, 9, 0.09);
+  --accent-border: rgba(180, 83, 9, 0.30);
+  --accent-focus: #b45309;
+
+  --status-ok: #15803d;
+  --status-ok-bg: rgba(21, 128, 61, 0.08);
+  --status-ok-border: rgba(21, 128, 61, 0.26);
+
+  --status-warn: #b45309;
+  --status-warn-bg: rgba(180, 83, 9, 0.09);
+  --status-warn-border: rgba(180, 83, 9, 0.28);
+
+  --status-danger: #dc2626;
+  --status-danger-bg: rgba(220, 38, 38, 0.08);
+  --status-danger-border: rgba(220, 38, 38, 0.28);
+
+  --status-info: #0369a1;
+  --status-info-bg: rgba(3, 105, 161, 0.08);
+  --status-info-border: rgba(3, 105, 161, 0.26);
+
+  --shadow-sm: 0 1px 2px rgba(40, 30, 10, 0.05);
+  --shadow-md: 0 4px 16px rgba(40, 30, 10, 0.07), 0 1px 2px rgba(40, 30, 10, 0.04);
+  --shadow-lg: 0 16px 36px rgba(40, 30, 10, 0.12);
+
+  --mono-white: #1c1917;
+  --mono-100: #292524;
+  --mono-200: #44403c;
+  --mono-300: #57534e;
+  --mono-400: #78716c;
+  --mono-500: #a8a29e;
+  --mono-600: #d6d3d1;
+  --mono-700: #e7e5e4;
+  --mono-800: #f5f5f4;
+  --mono-900: #fafaf9;
+  --mono-950: #ffffff;
+}
+
+/* Global Reset & Base Accessibility */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+:focus {
+  outline: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-focus);
+  outline-offset: 2px;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Scrollbar polish */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-default);
+  border-radius: var(--radius-pill);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--border-strong);
+}
+
+/* Reduced motion support */
+@media (prefers-reduced-motion: reduce) {
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 120ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Prevent multi-speed mid-transition color flashes during theme swaps */
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: none !important;
+}

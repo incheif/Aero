@@ -28,6 +28,7 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.localClippingEnabled = true;
 
 const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0c0d10);
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 scene.environmentIntensity = 0.85;
@@ -40,11 +41,11 @@ controls.minDistance = 0.4;
 controls.maxDistance = 5.0;
 controls.maxPolarAngle = Math.PI / 2 + 0.05;
 
-// Studio Lighting
-const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+// Studio Lighting (Restrained precision workstation lighting — no neon/purple washes)
+const ambientLight = new THREE.AmbientLight(0xffffff, 0.55);
 scene.add(ambientLight);
 
-const keyLight = new THREE.DirectionalLight(0xfff5ea, 2.4);
+const keyLight = new THREE.DirectionalLight(0xfff7ed, 2.3);
 keyLight.position.set(2.0, 3.5, 2.5);
 keyLight.castShadow = true;
 keyLight.shadow.mapSize.set(2048, 2048);
@@ -57,11 +58,11 @@ keyLight.shadow.camera.top = 1.5;
 keyLight.shadow.camera.bottom = -1.5;
 scene.add(keyLight);
 
-const fillLight = new THREE.DirectionalLight(0x38bdf8, 1.2);
+const fillLight = new THREE.DirectionalLight(0xdbeafe, 0.95);
 fillLight.position.set(-2.5, 2.0, -1.8);
 scene.add(fillLight);
 
-const rimLight = new THREE.DirectionalLight(0xa78bfa, 0.9);
+const rimLight = new THREE.DirectionalLight(0x94a3b8, 0.85);
 rimLight.position.set(0, -2.0, -2.5);
 scene.add(rimLight);
 
@@ -75,9 +76,34 @@ floor.receiveShadow = true;
 scene.add(floor);
 
 // Ground Grid Helper
-const grid = new THREE.GridHelper(4, 20, 0x38bdf8, 0x1e293b);
+let grid = new THREE.GridHelper(4, 20, 0x353c4a, 0x161920);
 grid.position.y = 0.0;
 scene.add(grid);
+
+function applyExplodedSceneTheme(themeName) {
+  const presets = {
+    graphite: { bg: 0x0c0d10, grid1: 0x353c4a, grid2: 0x161920, fill: 0xdbeafe, fillInt: 0.95, rim: 0x94a3b8, rimInt: 0.85, amb: 0.55, shadow: 0.28 },
+    midnight: { bg: 0x080d18, grid1: 0x264470, grid2: 0x0f182a, fill: 0x93c5fd, fillInt: 0.95, rim: 0x64748b, rimInt: 0.85, amb: 0.55, shadow: 0.30 },
+    light: { bg: 0xeef1f5, grid1: 0x9aa4b5, grid2: 0xdce1ea, fill: 0xffffff, fillInt: 0.95, rim: 0xcbd5e1, rimInt: 0.70, amb: 0.72, shadow: 0.14 },
+    'solar-light': { bg: 0xf5f2eb, grid1: 0xb89660, grid2: 0xe3dac8, fill: 0xfffbeb, fillInt: 0.95, rim: 0xd6c7b2, rimInt: 0.70, amb: 0.72, shadow: 0.14 },
+  };
+  const cfg = presets[themeName] || presets.graphite;
+  if (scene.background) scene.background.setHex(cfg.bg);
+  fillLight.color.setHex(cfg.fill);
+  fillLight.intensity = cfg.fillInt;
+  rimLight.color.setHex(cfg.rim);
+  rimLight.intensity = cfg.rimInt;
+  ambientLight.intensity = cfg.amb;
+  floorMat.opacity = cfg.shadow;
+  if (grid) {
+    scene.remove(grid);
+    grid.geometry?.dispose();
+    grid.material?.dispose();
+    grid = new THREE.GridHelper(4, 20, cfg.grid1, cfg.grid2);
+    grid.position.y = 0.0;
+    scene.add(grid);
+  }
+}
 
 // ---------------------------------------------------------------- Materials
 const mat = (opts) => new THREE.MeshPhysicalMaterial({ roughness: 0.45, metalness: 0.25, ...opts });
@@ -717,8 +743,40 @@ const ex = new Exploder(armAssembly, { parts: allInspectableParts });
 const xray = new Xray(armAssembly);
 const section = new Section(armAssembly, [0, 0, -1]);
 
+const manualPanelElForLabels = document.getElementById('manual-control-panel');
+const inspectorCard = document.getElementById('inspector-card');
+const btnToggleLabels = document.getElementById('btn-toggle-labels');
+const btnInspectorToggle = document.getElementById('btn-inspector-toggle');
+const selectionStatusEl = document.getElementById('anatomy-selection-status');
+
 const labelsContainer = document.querySelector('.labels');
-const labels = new Labels(labelsContainer, camera, canvas);
+const labels = new Labels(labelsContainer, camera, canvas, {
+  margin: 24,
+  gap: 6,
+  getMargins: (r) => {
+    const isNarrow = r.width <= 860;
+    const leftOpen = !isNarrow && manualPanelElForLabels && !manualPanelElForLabels.classList.contains('collapsed');
+    const rightOpen = !isNarrow && inspectorCard && !inspectorCard.classList.contains('collapsed');
+    return {
+      top: 68,
+      bottom: 84,
+      left: leftOpen ? (manualPanelElForLabels.offsetWidth + 32) : 20,
+      right: rightOpen ? (inspectorCard.offsetWidth + 32) : 20,
+    };
+  },
+});
+
+function setLabelsVisible(visible) {
+  labels.setVisible(visible);
+  if (btnToggleLabels) {
+    btnToggleLabels.classList.toggle('active', visible);
+    btnToggleLabels.setAttribute('aria-pressed', String(visible));
+  }
+}
+
+btnToggleLabels?.addEventListener('click', () => {
+  setLabelsVisible(!labels.visible);
+});
 
 // Add descriptive leader-line labels to critical components
 labels.add(baseShell, 'Base Mount Flange', { anchor: [0, 0.01, 0.11], note: 'Rigid PETG-CF base plinth' });
@@ -734,16 +792,32 @@ labels.add(gripperServo, 'Gripper Drive (ID 6)', { anchor: [0, 0, -0.02], note: 
 labels.add(jawLeft, 'Clamping Jaws', { anchor: [-0.02, 0.06, 0], note: 'Silicone high-friction grip' });
 
 // Interactive Part Picker & Inspector Link
-const inspectorCard = document.getElementById('inspector-card');
 const inspectorTitle = document.getElementById('inspector-title');
 const inspectorCategory = document.getElementById('inspector-category');
 const inspectorSpecs = document.getElementById('inspector-specs');
 const inspectorDesc = document.getElementById('inspector-desc');
 
+function setInspectorOpen(open) {
+  inspectorCard?.classList.toggle('collapsed', !open);
+  if (btnInspectorToggle) {
+    btnInspectorToggle.classList.toggle('active', open);
+    btnInspectorToggle.setAttribute('aria-pressed', String(open));
+  }
+  if (open && window.innerWidth <= 860 && manualPanelElForLabels && !manualPanelElForLabels.classList.contains('collapsed')) {
+    setManualPanelOpen(false);
+  }
+}
+
+btnInspectorToggle?.addEventListener('click', () => {
+  const isCollapsed = inspectorCard?.classList.contains('collapsed');
+  setInspectorOpen(Boolean(isCollapsed));
+});
+
 function showPartDetails(part) {
   if (!part) return;
   const d = part.userData;
-  inspectorTitle.textContent = part.name || 'Component';
+  const partName = part.name || 'Component';
+  inspectorTitle.textContent = partName;
   inspectorCategory.textContent = d.category || 'Manipulator Subassembly';
   inspectorDesc.textContent = d.specs?.description || 'Engineered modular component of the SO-100 open-source 5-DOF robotic manipulator.';
 
@@ -757,7 +831,7 @@ function showPartDetails(part) {
       k.className = 'spec-key';
       k.textContent = key.replace(/([A-Z])/g, ' $1').toLowerCase();
       const v = document.createElement('div');
-      v.className = 'spec-val';
+      v.className = 'spec-val tabular';
       v.textContent = String(val);
       box.appendChild(k);
       box.appendChild(v);
@@ -765,10 +839,16 @@ function showPartDetails(part) {
     }
   }
 
-  inspectorCard.classList.remove('collapsed');
+  if (selectionStatusEl) {
+    const labelSpan = selectionStatusEl.querySelector('span:last-child');
+    if (labelSpan) labelSpan.textContent = `Inspecting: ${partName}`;
+  }
+
+  setInspectorOpen(true);
 }
 
 new Picker(canvas, camera, allInspectableParts, {
+  color: '#22d3ee',
   onHover: (p) => {
     labels.items.forEach((it) => {
       let o = it.object;
@@ -783,7 +863,7 @@ new Picker(canvas, camera, allInspectableParts, {
 
 // Close inspector button
 document.getElementById('btn-close-inspector')?.addEventListener('click', () => {
-  inspectorCard.classList.add('collapsed');
+  setInspectorOpen(false);
 });
 
 // ----------------------------------------------------------------
@@ -885,11 +965,11 @@ const targetJoints = { ...currentJoints };
 // reaching down with end-effector pointing vertically down at tabletop blocks.
 const PRESET_POSES = {
   standby: { baseYaw: 0.0, shoulderPitch: 0.52, elbowPitch: 0.58, wristPitch: -0.25, wristRoll: 0.0, gripper: 1.0 },
-  wave:    { baseYaw: 0.35, shoulderPitch: 0.20, elbowPitch: -0.35, wristPitch: 0.40, wristRoll: 0.52, gripper: 1.0 },
-  reach:   { baseYaw: 0.0, shoulderPitch: 1.05, elbowPitch: 0.42, wristPitch: 0.10, wristRoll: 0.0, gripper: 0.8 },
-  grasp:   { baseYaw: 0.0, shoulderPitch: 0.84, elbowPitch: 1.26, wristPitch: 0.94, wristRoll: 0.0, gripper: 0.0 },
-  zero:    { baseYaw: 0.0, shoulderPitch: 0.0,  elbowPitch: 0.0,  wristPitch: 0.0,   wristRoll: 0.0, gripper: 1.0 },
-  reset:   { baseYaw: 0.0, shoulderPitch: 0.52, elbowPitch: 0.58, wristPitch: -0.25, wristRoll: 0.0, gripper: 1.0 }
+  wave: { baseYaw: 0.35, shoulderPitch: 0.20, elbowPitch: -0.35, wristPitch: 0.40, wristRoll: 0.52, gripper: 1.0 },
+  reach: { baseYaw: 0.0, shoulderPitch: 1.05, elbowPitch: 0.42, wristPitch: 0.10, wristRoll: 0.0, gripper: 0.8 },
+  grasp: { baseYaw: 0.0, shoulderPitch: 0.84, elbowPitch: 1.26, wristPitch: 0.94, wristRoll: 0.0, gripper: 0.0 },
+  zero: { baseYaw: 0.0, shoulderPitch: 0.0, elbowPitch: 0.0, wristPitch: 0.0, wristRoll: 0.0, gripper: 1.0 },
+  reset: { baseYaw: 0.0, shoulderPitch: 0.52, elbowPitch: 0.58, wristPitch: -0.25, wristRoll: 0.0, gripper: 1.0 }
 };
 
 // UI Element references
@@ -922,6 +1002,9 @@ function setManualPanelOpen(open) {
   if (open) {
     autoRotate = false;
     autoRotBtn?.classList.remove('active');
+    if (window.innerWidth <= 860) {
+      setInspectorOpen(false);
+    }
   }
 }
 
@@ -1013,8 +1096,40 @@ document.querySelectorAll('.btn-pose').forEach((btn) => {
 
 // Initialize UI
 updateSliderUI();
-// Ensure manual control panel is open by default
-setManualPanelOpen(true);
+// Open manual control panel and labels only on roomy viewports so mobile centers the 3D robot cleanly
+const wideViewport = window.innerWidth > 860;
+setManualPanelOpen(wideViewport);
+setLabelsVisible(wideViewport);
+setInspectorOpen(false);
+
+// Unified 4-Theme Wiring
+const themeSelect = document.getElementById('theme-select');
+const THEMES = ['graphite', 'midnight', 'light', 'solar-light'];
+
+function setPageTheme(themeName, save = true) {
+  const next = THEMES.includes(themeName) ? themeName : 'graphite';
+  const root = document.documentElement;
+  root.classList.add('theme-switching');
+  root.setAttribute('data-theme', next);
+  void root.offsetHeight;
+  setTimeout(() => root.classList.remove('theme-switching'), 60);
+  if (themeSelect) themeSelect.value = next;
+  applyExplodedSceneTheme(next);
+  if (save) {
+    try { localStorage.setItem('AERO_THEME', next); } catch (e) { }
+  }
+}
+
+setPageTheme(document.documentElement.getAttribute('data-theme') || 'graphite', false);
+themeSelect?.addEventListener('change', (e) => setPageTheme(e.target.value, true));
+document.addEventListener('keydown', (e) => {
+  if (e.altKey && (e.key === 't' || e.key === 'T')) {
+    e.preventDefault();
+    const cur = document.documentElement.getAttribute('data-theme') || 'graphite';
+    const next = THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length];
+    setPageTheme(next, true);
+  }
+});
 
 // ----------------------------------------------------------------
 // 10. RENDER & KINEMATICS ANIMATION LOOP

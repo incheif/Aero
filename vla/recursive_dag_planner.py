@@ -281,7 +281,11 @@ class RecursiveDAGPlanner:
                     break
             ox, oz = STACK_ORIGIN[0], STACK_ORIGIN[2]
             slots = [(ox, stack_slot_y(i), oz) for i in range(count)]
-        elif any(w in inst_lower for w in ("arrange", "pattern", "layout", "formation", "place", "put", "organize")):
+        elif any(w in inst_lower for w in ("arrange", "pattern", "layout", "formation", "organize")) or (
+            any(w in inst_lower for w in ("place", "put"))
+            and not any(w in inst_lower for w in ("pick", "pad", "target", "zone"))
+            and any(w in inst_lower for w in ("all", "blocks", "cubes", "them"))
+        ):
             structure_type = "open_ended_layout"
             slots = SpatialGeometryEngine.get_shape_slots("line", num_blocks=len(current_blocks))
         else:

@@ -35,6 +35,7 @@ for b_id, info in AVAILABLE_BLOCKS.items():
         COLOR_ALIAS_MAP[alias] = b_id
 
 from vla.spatial_geometry import parse_multi_layer_spec
+from vla.cost_tracker import DEFAULT_MODEL, redact_api_key, sanitize_api_key
 
 # Word-to-number dictionary for parsing natural language numbers
 WORD_TO_NUM = {
@@ -104,12 +105,20 @@ NON_EXISTENT_OBJECTS = [
 class InstructionInterpreter:
     """Pre-processes, validates, and disambiguates natural-language instructions."""
 
-    def __init__(self, api_key: Optional[str] = None, model_name: str = "gemini-2.5-flash"):
-        self.api_key = api_key or os.environ.get("GEMINI_API_KEY", "") or os.environ.get("GOOGLE_API_KEY", "")
-        self.model_name = model_name
+    def __init__(self, api_key: Optional[str] = None, model_name: str = DEFAULT_MODEL):
+        raw_key = api_key if api_key is not None else (
+            os.environ.get("GEMINI_API_KEY", "") or os.environ.get("GOOGLE_API_KEY", "")
+        )
+        self.api_key = sanitize_api_key(raw_key)
+        self.model_name = (model_name or DEFAULT_MODEL).strip() or DEFAULT_MODEL
 
-    def set_api_key(self, api_key: str):
-        self.api_key = (api_key or "").strip()
+    def set_api_key(self, api_key: Optional[str]):
+        self.api_key = sanitize_api_key(api_key)
+
+    def set_model(self, model_name: Optional[str]):
+        cleaned = (model_name or "").strip()
+        if cleaned:
+            self.model_name = cleaned
 
     def interpret(self, instruction: str) -> Dict[str, Any]:
         """
@@ -139,7 +148,7 @@ class InstructionInterpreter:
                             return override
                     return llm_result
             except Exception as e:
-                print(f"[InstructionInterpreter] LLM pre-call error: {e}. Falling back to rule engine.")
+                print(f"[InstructionInterpreter] LLM pre-call error: {redact_api_key(e, self.api_key)}. Falling back to rule engine.")
 
         # Step 3: Deterministic Rule Engine for valid manipulation tasks
         return self._rule_based_interpretation(raw_cmd)
@@ -1214,16 +1223,13 @@ class InstructionInterpreter:
 
     def _call_llm_interpreter(self, raw_cmd: str) -> Optional[Dict[str, Any]]:
         """Invokes Google Gemini with structured JSON prompt for cognitive classification."""
+        # Use per-request google-genai Client so API keys never leak into module-global SDK config
         try:
             import google.genai as genai
             client = genai.Client(api_key=self.api_key)
-        except Exception:
-            try:
-                import google.generativeai as legacy_genai
-                legacy_genai.configure(api_key=self.api_key)
-                client = legacy_genai.GenerativeModel(self.model_name)
-            except Exception:
-                return None
+        except Exception as e:
+            print(f"[InstructionInterpreter] GenAI client init error: {redact_api_key(e, self.api_key)}")
+            return None
 
         prompt = f"""You are the cognitive natural-language instruction pre-processor for an autonomous 5-DOF table-mounted robot arm workcell.
 Workcell Constraints:
@@ -1288,14 +1294,10 @@ Respond with ONLY a JSON object with this format:
 """
         response_text = ""
         try:
-            if hasattr(client, "models"):
-                resp = client.models.generate_content(model=self.model_name, contents=prompt)
-                response_text = resp.text or ""
-            else:
-                resp = client.generate_content(prompt)
-                response_text = resp.text or ""
+            resp = client.models.generate_content(model=self.model_name, contents=prompt)
+            response_text = resp.text or ""
         except Exception as e:
-            print(f"[InstructionInterpreter] Gemini API error: {e}")
+            print(f"[InstructionInterpreter] Gemini API error: {redact_api_key(e, self.api_key)}")
             return None
 
         json_match = re.search(r"\{.*\}", response_text, re.DOTALL)

@@ -1,12 +1,28 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>AERO | Robot Internal Anatomy & Exploded View</title>
-  <meta name="description" content="Interactive 3D exploded view of the SO-100 robotic arm: inspect internal Feetech STS3215 motors, 1:345 steel reduction gears, magnetic encoders, and daisy-chained serial bus wiring harness.">
+  <title>AERO · Internal Anatomy</title>
+  <meta name="description"
+    content="Interactive 3D exploded view of the SO-100 robotic arm: inspect internal Feetech STS3215 servos, 1:345 steel reduction gears, magnetic encoders, and serial bus wiring harness.">
   <link rel="icon" type="image/png" href="/logo.png">
-  <link rel="stylesheet" href="/css/exploded.css?v=1.0">
+
+  <script>
+    (function () {
+      try {
+        var raw = localStorage.getItem('AERO_THEME') || 'graphite';
+        var aliasMap = { 'dark': 'graphite', 'monochrome': 'graphite', 'cyberpunk': 'graphite', 'high-contrast': 'midnight', 'solar-amber': 'solar-light' };
+        var theme = aliasMap[raw] || raw;
+        if (!['graphite', 'midnight', 'light', 'solar-light'].includes(theme)) theme = 'graphite';
+        document.documentElement.setAttribute('data-theme', theme);
+      } catch (e) { }
+    })();
+  </script>
+
+  <link rel="stylesheet" href="/css/tokens.css?v=24.0">
+  <link rel="stylesheet" href="/css/exploded.css?v=24.0">
 
   <script type="importmap">
     {
@@ -17,38 +33,50 @@
     }
   </script>
 </head>
+
 <body>
-  <!-- 3D WebGL Canvas -->
-  <canvas id="gl" aria-label="Interactive 3D Exploded View of the SO-100 Robot Arm. Drag to orbit, scroll to zoom, click parts to inspect."></canvas>
+  <canvas id="gl"
+    aria-label="Interactive 3D Exploded View of the SO-100 Robot Arm. Drag to orbit, scroll to zoom, click parts to inspect."></canvas>
 
   <!-- Pinned Leader Line Labels Overlay -->
   <div class="labels" aria-hidden="true"></div>
 
-  <!-- Header Navigation -->
+  <!-- Unified Application Header -->
   <header class="app-header">
     <div class="header-left">
       <a href="/home" class="brand-badge">
         <img src="/logo.png" alt="AERO Logo">
         <span class="title">AERO</span>
-        <span class="sub">ANATOMY 3D</span>
+        <span class="sub">SO-100 · 5-DOF</span>
       </a>
-      <div style="font-size: 11px; font-family: var(--font-mono); color: var(--text-muted); display: flex; align-items: center; gap: 8px;">
-        <span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #10b981;"></span>
-        <span>SO-100 5-DOF MANIPULATOR</span>
+      <div class="hardware-status-hint" id="anatomy-selection-status">
+        <span class="status-dot-live" aria-hidden="true"></span>
+        <span>Click any component to inspect internal hardware</span>
       </div>
     </div>
 
     <div class="header-right">
-      <a href="/home" class="nav-btn">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
-          <polyline points="9 22 9 12 15 12 15 22"></polyline>
-        </svg>
-        <span>Home</span>
-      </a>
+      <nav class="primary-nav" aria-label="Primary experiences">
+        <a href="/home" class="nav-link">Home</a>
+        <a href="/studio" class="nav-link">Studio</a>
+        <a href="/exploded" class="nav-link active" aria-current="page">Anatomy</a>
+        <a href="/logs" class="nav-link">Stream</a>
+      </nav>
+
+      <div class="header-divider" aria-hidden="true"></div>
+
+      <label class="sr-only" for="theme-select">Color theme</label>
+      <select id="theme-select" class="theme-select" title="Color Appearance (Alt+T)">
+        <option value="graphite">Graphite</option>
+        <option value="midnight">Midnight</option>
+        <option value="light">Light</option>
+        <option value="solar-light">Warm Lab</option>
+      </select>
+
       <a href="/studio" class="nav-btn primary">
-        <span>Launch 3D Studio</span>
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+        <span>Open Studio</span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+          aria-hidden="true">
           <line x1="5" y1="12" x2="19" y2="12"></line>
           <polyline points="12 5 19 12 12 19"></polyline>
         </svg>
@@ -56,140 +84,137 @@
     </div>
   </header>
 
-  <!-- Bottom Interactive Controls Dock -->
-  <div class="controls-dock">
+  <!-- Bottom Hardware Control Dock -->
+  <div class="controls-dock" role="toolbar" aria-label="Exploded view controls">
     <div class="control-group">
       <div class="control-label">
-        <span class="name">Explode</span>
-        <span class="val" id="explode-val">0%</span>
+        <label class="name" for="explode">Explode</label>
+        <span class="val tabular" id="explode-val">0%</span>
       </div>
-      <input id="explode" class="range-slider" type="range" min="0" max="1" step="0.001" value="0" title="Take the arm apart to view internal parts">
+      <input id="explode" class="range-slider" type="range" min="0" max="1" step="0.001" value="0"
+        title="Separate internal assemblies">
     </div>
 
-    <div class="divider"></div>
+    <div class="divider" aria-hidden="true"></div>
 
     <div class="control-group">
       <div class="control-label">
-        <span class="name">Section Cut</span>
-        <span class="val" id="cut-val">0%</span>
+        <label class="name" for="cut">Section Cut</label>
+        <span class="val tabular" id="cut-val">0%</span>
       </div>
-      <input id="cut" class="range-slider" type="range" min="0" max="1" step="0.001" value="0" title="Cut away outer casing with a cross-section plane">
+      <input id="cut" class="range-slider" type="range" min="0" max="1" step="0.001" value="0"
+        title="Slice outer casing with a clipping plane">
     </div>
 
-    <div class="divider"></div>
+    <div class="divider" aria-hidden="true"></div>
 
-    <button id="xray" class="dock-btn" aria-pressed="false" title="Make outer shells translucent glass to reveal motors inside">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-        <circle cx="12" cy="12" r="10"></circle>
-        <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"></path>
-        <path d="M2 12h20"></path>
-      </svg>
-      <span>X-Ray Casing</span>
-    </button>
+    <div class="dock-btn-group">
+      <button id="xray" class="dock-btn" type="button" aria-pressed="false"
+        title="Render outer casing semi-transparent">
+        <span>X-Ray</span>
+      </button>
 
-    <button id="autorotate" class="dock-btn active" title="Toggle automatic turntable rotation">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-        <polyline points="23 4 23 10 17 10"></polyline>
-        <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
-      </svg>
-      <span>Auto-Orbit</span>
-    </button>
+      <button id="btn-toggle-labels" class="dock-btn active" type="button" aria-pressed="true"
+        title="Show or hide component leader callouts">
+        <span>Labels</span>
+      </button>
 
-    <button id="reset-camera" class="dock-btn" title="Reset camera view to default framing">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
-        <path d="M3 3v5h5"></path>
-      </svg>
-      <span>Reset</span>
-    </button>
+      <button id="autorotate" class="dock-btn" type="button" aria-pressed="false" title="Toggle turntable rotation">
+        <span>Turntable</span>
+      </button>
 
-    <div class="divider"></div>
+      <button id="reset-camera" class="dock-btn" type="button" title="Reset camera framing">
+        <span>Reset View</span>
+      </button>
+    </div>
 
-    <button id="btn-manual-control" class="dock-btn active" aria-pressed="true" title="Toggle Manual Arm Joint Kinematics Control Panel">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-        <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>
-      </svg>
-      <span>Manual Control</span>
-    </button>
+    <div class="divider" aria-hidden="true"></div>
+
+    <div class="dock-btn-group">
+      <button id="btn-manual-control" class="dock-btn active" type="button" aria-pressed="true"
+        title="Toggle 6-axis manual joint panel">
+        <span>Joints</span>
+      </button>
+
+      <button id="btn-inspector-toggle" class="dock-btn" type="button" aria-pressed="false"
+        title="Toggle component specification inspector">
+        <span>Inspector</span>
+      </button>
+    </div>
   </div>
 
-  <!-- Manual Arm Joint Control Panel (Open by Default) -->
-  <aside class="manual-control-panel" id="manual-control-panel">
+  <!-- Left Panel: Manual Joint Kinematics Control -->
+  <aside class="manual-control-panel" id="manual-control-panel" aria-label="Manual joint kinematics">
     <div class="panel-header">
       <div>
-        <div class="panel-title">Manual Arm Control</div>
-        <div class="panel-subtitle">6-DOF Forward Kinematics &amp; Gripper</div>
+        <div class="panel-title">Joint Kinematics</div>
+        <div class="panel-subtitle">5-DOF articulated chain + gripper</div>
       </div>
-      <button class="btn-close-panel" id="btn-close-manual" title="Close Panel">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <button class="btn-close-panel" id="btn-close-manual" type="button" title="Collapse panel"
+        aria-label="Close joint kinematics panel">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+          aria-hidden="true">
           <line x1="18" y1="6" x2="6" y2="18"></line>
           <line x1="6" y1="6" x2="18" y2="18"></line>
         </svg>
       </button>
     </div>
 
-    <!-- Sliders for each joint -->
     <div class="joint-sliders-list">
-      <!-- Base Yaw J1 -->
       <div class="joint-slider-row">
         <div class="joint-row-header">
-          <span class="joint-name">J1 · Base Yaw (ID 1)</span>
-          <span class="joint-val" id="val-base-yaw">0.0°</span>
+          <label class="joint-name" for="slider-base-yaw">J1 · Base Yaw (ID 1)</label>
+          <span class="joint-val tabular" id="val-base-yaw">0.0°</span>
         </div>
         <div class="joint-slider-control">
           <input type="range" class="joint-range" id="slider-base-yaw" min="-180" max="180" step="0.5" value="0">
         </div>
       </div>
 
-      <!-- Shoulder Pitch J2 -->
       <div class="joint-slider-row">
         <div class="joint-row-header">
-          <span class="joint-name">J2 · Shoulder Pitch (ID 2)</span>
-          <span class="joint-val" id="val-shoulder-pitch">+30.0°</span>
+          <label class="joint-name" for="slider-shoulder-pitch">J2 · Shoulder Pitch (ID 2)</label>
+          <span class="joint-val tabular" id="val-shoulder-pitch">+30.0°</span>
         </div>
         <div class="joint-slider-control">
           <input type="range" class="joint-range" id="slider-shoulder-pitch" min="-45" max="110" step="0.5" value="30">
         </div>
       </div>
 
-      <!-- Elbow Pitch J3 -->
       <div class="joint-slider-row">
         <div class="joint-row-header">
-          <span class="joint-name">J3 · Elbow Pitch (ID 3)</span>
-          <span class="joint-val" id="val-elbow-pitch">+33.0°</span>
+          <label class="joint-name" for="slider-elbow-pitch">J3 · Elbow Pitch (ID 3)</label>
+          <span class="joint-val tabular" id="val-elbow-pitch">+33.0°</span>
         </div>
         <div class="joint-slider-control">
           <input type="range" class="joint-range" id="slider-elbow-pitch" min="-90" max="135" step="0.5" value="33">
         </div>
       </div>
 
-      <!-- Wrist Pitch J4 -->
       <div class="joint-slider-row">
         <div class="joint-row-header">
-          <span class="joint-name">J4 · Wrist Pitch (ID 4)</span>
-          <span class="joint-val" id="val-wrist-pitch">-14.0°</span>
+          <label class="joint-name" for="slider-wrist-pitch">J4 · Wrist Pitch (ID 4)</label>
+          <span class="joint-val tabular" id="val-wrist-pitch">-14.0°</span>
         </div>
         <div class="joint-slider-control">
           <input type="range" class="joint-range" id="slider-wrist-pitch" min="-110" max="110" step="0.5" value="-14">
         </div>
       </div>
 
-      <!-- Wrist Roll J5 -->
       <div class="joint-slider-row">
         <div class="joint-row-header">
-          <span class="joint-name">J5 · Wrist Roll (ID 5)</span>
-          <span class="joint-val" id="val-wrist-roll">0.0°</span>
+          <label class="joint-name" for="slider-wrist-roll">J5 · Wrist Roll (ID 5)</label>
+          <span class="joint-val tabular" id="val-wrist-roll">0.0°</span>
         </div>
         <div class="joint-slider-control">
           <input type="range" class="joint-range" id="slider-wrist-roll" min="-180" max="180" step="0.5" value="0">
         </div>
       </div>
 
-      <!-- Gripper J6 -->
       <div class="joint-slider-row">
         <div class="joint-row-header">
-          <span class="joint-name">J6 · Gripper Clamping (ID 6)</span>
-          <span class="joint-val" id="val-gripper">100% (Open)</span>
+          <label class="joint-name" for="slider-gripper">J6 · Parallel Gripper (ID 6)</label>
+          <span class="joint-val tabular" id="val-gripper">100% (Open)</span>
         </div>
         <div class="joint-slider-control">
           <input type="range" class="joint-range" id="slider-gripper" min="0" max="100" step="1" value="100">
@@ -197,29 +222,30 @@
       </div>
     </div>
 
-    <!-- Quick Preset Poses -->
     <div class="pose-presets-section">
-      <div class="section-label">Quick Poses</div>
+      <div class="section-label">Calibration Poses</div>
       <div class="pose-presets-grid">
-        <button class="btn-pose" data-pose="standby">Standby</button>
-        <button class="btn-pose" data-pose="wave">Wave Hi</button>
-        <button class="btn-pose" data-pose="reach">Reach</button>
-        <button class="btn-pose" data-pose="grasp">Grasp Down</button>
-        <button class="btn-pose" data-pose="zero">Zero / Rest</button>
-        <button class="btn-pose" data-pose="reset">Reset</button>
+        <button class="btn-pose" type="button" data-pose="standby">Standby</button>
+        <button class="btn-pose" type="button" data-pose="wave">Wave</button>
+        <button class="btn-pose" type="button" data-pose="reach">Reach</button>
+        <button class="btn-pose" type="button" data-pose="grasp">Grasp Down</button>
+        <button class="btn-pose" type="button" data-pose="zero">Zero Pose</button>
+        <button class="btn-pose" type="button" data-pose="reset">Reset</button>
       </div>
     </div>
   </aside>
 
-  <!-- Part Inspector Card (Click or Hover Component) -->
-  <aside class="inspector-card" id="inspector-card">
+  <!-- Right Panel: Part Inspector Card (Opens on part selection or Inspector toggle) -->
+  <aside class="inspector-card collapsed" id="inspector-card" aria-label="Component specification inspector">
     <div class="inspector-header">
       <div>
         <div class="inspector-title" id="inspector-title">Base Yaw Actuator STS3215 (ID 1)</div>
         <div class="inspector-category" id="inspector-category">Smart Serial Bus Servo</div>
       </div>
-      <button class="btn-close-inspector" id="btn-close-inspector" title="Close Panel">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <button class="btn-close-inspector" id="btn-close-inspector" type="button" title="Collapse inspector"
+        aria-label="Close component inspector">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+          aria-hidden="true">
           <line x1="18" y1="6" x2="6" y2="18"></line>
           <line x1="6" y1="6" x2="18" y2="18"></line>
         </svg>
@@ -229,45 +255,45 @@
     <div class="spec-grid" id="inspector-specs">
       <div class="spec-box">
         <div class="spec-key">Model</div>
-        <div class="spec-val">Feetech STS3215</div>
+        <div class="spec-val tabular">Feetech STS3215</div>
       </div>
       <div class="spec-box">
         <div class="spec-key">Stall Torque</div>
-        <div class="spec-val">30 kg·cm @ 12V</div>
+        <div class="spec-val tabular">30 kg·cm @ 12V</div>
       </div>
       <div class="spec-box">
         <div class="spec-key">Reduction</div>
-        <div class="spec-val">1:345 Metal Gear</div>
+        <div class="spec-val tabular">1:345 Metal Gear</div>
       </div>
       <div class="spec-box">
         <div class="spec-key">Encoder</div>
-        <div class="spec-val">12-Bit Magnetic</div>
+        <div class="spec-val tabular">12-Bit Magnetic</div>
       </div>
     </div>
 
     <div class="spec-desc" id="inspector-desc">
-      High-torque magnetic encoder serial bus servo driving joint articulation. Features contactless absolute positioning, multi-turn tracking, and integrated temperature and current telemetry.
+      High-torque magnetic encoder serial bus servo driving joint articulation. Features contactless absolute
+      positioning, multi-turn tracking, and integrated temperature and current telemetry.
     </div>
 
-    <!-- Wiring Legend Section -->
     <div class="wiring-legend">
-      <span style="font-size: 10px; font-family: var(--font-mono); color: var(--text-muted); text-transform: uppercase;">Daisy-Chain Bus Harness</span>
+      <div class="wiring-legend-title">Daisy-chain bus harness</div>
       <div class="wiring-row">
-        <span class="wire-badge" style="background: var(--wire-power);"></span>
-        <span>RED: +12.0 VDC High-Current Rail</span>
+        <span class="wire-badge wire-power"></span>
+        <span>+12.0 VDC power rail</span>
       </div>
       <div class="wiring-row">
-        <span class="wire-badge" style="background: #64748b;"></span>
-        <span>BLACK: Common Power &amp; Signal GND</span>
+        <span class="wire-badge wire-gnd"></span>
+        <span>Common signal &amp; power ground</span>
       </div>
       <div class="wiring-row">
-        <span class="wire-badge" style="background: var(--wire-signal);"></span>
-        <span>CYAN: TTL UART Half-Duplex (1 Mbps)</span>
+        <span class="wire-badge wire-signal"></span>
+        <span>TTL UART half-duplex bus (1 Mbps)</span>
       </div>
     </div>
   </aside>
 
-  <!-- Exploded Arm Logic -->
-  <script type="module" src="/js/exploded_arm.js?v=2.2"></script>
+  <script type="module" src="/js/exploded_arm.js?v=24.0"></script>
 </body>
+
 </html>

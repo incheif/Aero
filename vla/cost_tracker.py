@@ -4,12 +4,53 @@ Maintains precise accounting of prompt tokens, multimodal image tokens,
 completion tokens, and financial cost (USD) for Google Gemini VLA models.
 """
 
+import re
 import time
 from typing import Dict, List, Any, Optional
 
-# Official Google Gemini API Pricing (USD per 1,000,000 tokens)
-# Note: Gemini charges 258 tokens per standard image frame (<= 384x384 / 128x128)
+# Curated Gemini API model pricing (USD per 1,000,000 tokens) & image token cost.
+# Keeps newer Gemini 3.x / 4.x / Robotics ER models alongside legacy entries.
 PRICING_TABLE: Dict[str, Dict[str, float]] = {
+    "gemini-3.8-flash": {
+        "input_per_million": 0.750,
+        "output_per_million": 3.750,
+        "image_tokens": 258,
+    },
+    "gemini-4-hydrogen": {
+        "input_per_million": 1.500,
+        "output_per_million": 7.500,
+        "image_tokens": 258,
+    },
+    "gemini-4-neon": {
+        "input_per_million": 3.000,
+        "output_per_million": 15.000,
+        "image_tokens": 258,
+    },
+    "gemini-4-carbon": {
+        "input_per_million": 2.000,
+        "output_per_million": 10.000,
+        "image_tokens": 258,
+    },
+    "gemini-robotics-er-2-preview": {
+        "input_per_million": 1.000,
+        "output_per_million": 5.000,
+        "image_tokens": 258,
+    },
+    "gemini-3.1-pro-preview": {
+        "input_per_million": 2.000,
+        "output_per_million": 12.000,
+        "image_tokens": 258,
+    },
+    "gemini-3-flash-preview": {
+        "input_per_million": 0.750,
+        "output_per_million": 3.750,
+        "image_tokens": 258,
+    },
+    "gemini-3.5-flash-lite": {
+        "input_per_million": 0.250,
+        "output_per_million": 1.500,
+        "image_tokens": 258,
+    },
     "gemini-2.5-flash": {
         "input_per_million": 0.075,
         "output_per_million": 0.300,
@@ -27,7 +68,38 @@ PRICING_TABLE: Dict[str, Dict[str, float]] = {
     },
 }
 
-DEFAULT_MODEL = "gemini-2.5-flash"
+DEFAULT_MODEL = "gemini-3.8-flash"
+
+_PLACEHOLDER_KEYS = {
+    "your_gemini_api_key_here",
+    "your_api_key_here",
+    "replace_with_your_key",
+}
+
+
+def sanitize_api_key(raw_key: Optional[str]) -> str:
+    """Strips whitespace and rejects known .env placeholder strings."""
+    cleaned = (raw_key or "").strip()
+    if not cleaned or cleaned.lower() in _PLACEHOLDER_KEYS:
+        return ""
+    return cleaned
+
+
+def redact_api_key(text: Any, secret: Optional[str] = None) -> str:
+    """Scrubs Gemini API keys and key parameters from error messages and logs."""
+    msg = str(text or "")
+    if secret and len(secret.strip()) >= 6:
+        msg = msg.replace(secret.strip(), "[REDACTED]")
+    msg = re.sub(r"AIza[0-9A-Za-z_-]{10,}", "[REDACTED]", msg)
+    msg = re.sub(r"AQ\.[0-9A-Za-z._-]{15,}", "[REDACTED]", msg)
+    msg = re.sub(r"([?&]key=)[^&\s\"']+", r"\1[REDACTED]", msg, flags=re.IGNORECASE)
+    msg = re.sub(
+        r"(x-goog-api-key['\":\s=]+)[^\s,\"'}]+",
+        r"\1[REDACTED]",
+        msg,
+        flags=re.IGNORECASE,
+    )
+    return msg
 
 class VLACostTracker:
     """

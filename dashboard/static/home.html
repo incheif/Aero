@@ -1,48 +1,50 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="graphite">
 
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>AERO | Agentic Execution for Robotic Operations</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>AERO — Autonomous Robotic Manipulation</title>
   <meta name="description"
-    content="AERO (Agentic Execution for Robotic Operations): Autonomous robotic manipulation studio combining Vision Language Action, 3D Semantic Spatial SLAM, Rapier3D physics aligned kinematics, and real time Three.js WebGL studio.">
+    content="AERO (Agentic Execution for Robotic Operations): Autonomous manipulation workstation combining Vision-Language-Action reasoning, 3D semantic spatial mapping, and 60 Hz physics-aligned kinematics.">
   <link rel="icon" type="image/png" href="/logo.png">
   <link rel="apple-touch-icon" href="/logo.png">
-  <link rel="stylesheet" href="/css/home.css?v=16.0">
+  <link rel="stylesheet" href="/css/tokens.css?v=24.0">
+  <link rel="stylesheet" href="/css/home.css?v=24.0">
 </head>
 
 <body id="top">
 
-  <!-- Navigation Bar (Hidden during full-screen robot story, smoothly reveals for bottom sections) -->
+  <!-- Persistent Workstation Navigation -->
   <header class="navbar" id="navbar">
     <div class="home-container nav-wrapper">
       <a href="#top" class="brand" id="brand-link">
-        <div class="brand-icon">
-          <img src="/logo.png" alt="AERO Logo" class="brand-logo-img">
-        </div>
-        <div class="brand-title">
-          <span>AERO</span>
-          <span class="brand-badge">STUDIO</span>
-        </div>
+        <span class="brand-icon">
+          <img src="/logo.png" alt="AERO" width="28" height="28" class="brand-logo-img">
+        </span>
+        <span class="brand-title">AERO</span>
+        <span class="brand-divider" aria-hidden="true"></span>
+        <span class="brand-subtitle">SO-100 Workcell</span>
       </a>
 
-      <ul class="nav-links">
-        <li><a href="#roadmap" class="nav-link">The Road Ahead</a></li>
-        <li><a href="#capabilities" class="nav-link">Foundations</a></li>
-        <li><a href="#commands" class="nav-link">Commands</a></li>
-        <li><a href="/exploded" class="nav-link" style="color: #38bdf8; font-weight: 600;">Internal Anatomy 3D</a></li>
-      </ul>
+      <nav aria-label="Primary navigation">
+        <ul class="nav-links">
+          <li><a href="#commands" class="nav-link">Commands</a></li>
+          <li><a href="#architecture" class="nav-link">Architecture</a></li>
+          <li><a href="#specifications" class="nav-link">Specifications</a></li>
+          <li><a href="/exploded" class="nav-link">Anatomy</a></li>
+        </ul>
+      </nav>
 
       <div class="nav-actions">
-        <div class="status-pill" id="server-status-pill" title="Live simulation core status">
+        <div class="status-pill" id="server-status-pill" title="Live simulation core telemetry status">
           <span class="status-dot" id="server-status-dot"></span>
-          <span id="server-status-text">ONLINE / 60 FPS</span>
+          <span id="server-status-text">60 Hz Core</span>
         </div>
-        <a href="/studio" class="btn-primary" id="btn-launch-nav" style="padding: clamp(6px, 1vh, 9px) clamp(14px, 1.2vw, 20px); background: #38bdf8; color: #09090b; font-weight: 700; box-shadow: 0 0 16px rgba(56, 189, 248, 0.35);">
-          <span>Launch Studio</span>
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
-            stroke-linecap="round" stroke-linejoin="round">
+        <a href="/studio" class="btn-primary btn-nav-launch" id="btn-launch-nav">
+          <span>Open Studio</span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <line x1="5" y1="12" x2="19" y2="12"></line>
             <polyline points="12 5 19 12 12 19"></polyline>
           </svg>
@@ -51,584 +53,461 @@
     </div>
   </header>
 
-  <!-- Full-Page Frame-by-Frame Robot Arm Scrollytelling Presentation -->
-  <div class="scroll-story-wrapper" id="scroll-story">
+  <!-- Scroll-Synchronized 3D Workcell Choreography -->
+  <section class="scroll-story-wrapper" id="scroll-story" aria-label="Interactive 3D manipulation sequence">
     <div class="scroll-story-sticky" id="scroll-story-sticky">
-      <canvas id="scrolly-robot-canvas"></canvas>
+      <canvas id="scrolly-robot-canvas" aria-hidden="true"></canvas>
 
-      <!-- Suspense Thriller Vignette / Darkness Layer -->
-      <div class="suspense-overlay" id="suspense-overlay"></div>
+      <!-- Subtle left editorial scrim for legibility without obscuring the robot -->
+      <div class="hero-scrim" id="suspense-overlay" aria-hidden="true"></div>
 
-      <!-- Slide 0: Suspense Thriller Hook (Pitch Black Mystery Atmosphere) -->
-      <div class="story-slide" id="slide-suspense">
-        <div class="suspense-lines-box">
-          <div class="suspense-line" id="suspense-line-1">
-            <span class="suspense-tag">SYSTEM STATE: STANDBY</span>
-            <p class="suspense-text">Beyond pre programmed trajectories.</p>
-            <div style="margin-top: 14px; display: flex; align-items: center; gap: 10px; justify-content: center; flex-wrap: wrap;">
-              <a href="/exploded" style="display: inline-flex; align-items: center; gap: 8px; background: rgba(56, 189, 248, 0.16); border: 1px solid rgba(56, 189, 248, 0.45); color: #38bdf8; padding: 7px 16px; border-radius: 999px; text-decoration: none; font-size: 0.78rem; font-weight: 600; font-family: var(--font-mono); backdrop-filter: blur(8px); transition: all 0.2s ease;">
-                <span>✦ 3D Exploded View &amp; Internal Anatomy →</span>
+      <!-- Beat 1: Immediate Product Hero (Visible at scroll = 0) -->
+      <div class="story-slide story-slide-hero" id="slide-hero">
+        <div class="home-container hero-grid">
+          <div class="hero-copy-col" id="hero-copy-col">
+            <div class="hero-eyebrow">
+              <span class="eyebrow-rule" aria-hidden="true"></span>
+              <span>Agentic Execution for Robotic Operations</span>
+            </div>
+            <h1 class="hero-title" id="giant-aero-title">Language in.<br>Physical motion out.</h1>
+            <p class="hero-lead">
+              AERO turns natural-language instructions into perception-grounded 5-DOF manipulation — pairing overhead
+              RGB vision, 3D semantic mapping, and analytical inverse kinematics at 60 Hz.
+            </p>
+            <div class="hero-actions">
+              <a href="/studio" class="btn-primary btn-hero-primary" id="btn-hero-launch-init">
+                <span>Open 3D Studio</span>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="5" y1="12" x2="19" y2="12"></line>
+                  <polyline points="12 5 19 12 12 19"></polyline>
+                </svg>
               </a>
-              <button class="btn-skip-inline" id="btn-skip-intro" title="Skip animation and go directly to Studio button">
-                <span>Skip Animation ↓</span>
+              <a href="/exploded" class="btn-secondary" id="btn-hero-anatomy-init">
+                <span>Internal Anatomy</span>
+              </a>
+              <button type="button" class="btn-ghost" id="btn-skip-intro" title="Skip 3D sequence and jump to commands">
+                <span>Skip sequence</span>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
               </button>
             </div>
+            <div class="hero-scroll-hint" id="suspense-indicator">
+              <span class="scroll-line" aria-hidden="true"></span>
+              <span>Scroll to step through execution</span>
+            </div>
           </div>
         </div>
-        <div class="scroll-indicator suspense-indicator" id="suspense-indicator">
-          <span>Scroll to initiate</span>
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
-            stroke-linecap="round" stroke-linejoin="round">
+      </div>
+
+      <!-- Beat 2: Natural Language -> Action Compiler -->
+      <div class="story-slide story-slide-compile" id="slide-prompt">
+        <div class="home-container compile-layout">
+          <div class="compiler-panel" id="instruction-box">
+            <div class="compiler-header">
+              <span class="compiler-label">Natural-Language Compiler</span>
+              <span class="compiler-status" id="instruction-status-pill">
+                <span class="status-dot-sm" id="instruction-spin-dot"></span>
+                <span id="instruction-pill-text">Awaiting prompt</span>
+              </span>
+            </div>
+            <div class="compiler-prompt-row">
+              <span class="compiler-chevron" aria-hidden="true">&gt;</span>
+              <span class="compiler-typed-text" id="instruction-typed-text"></span><span class="compiler-cursor"
+                id="instruction-cursor" aria-hidden="true"></span>
+            </div>
+            <div class="compiler-steps" id="compiler-steps">
+              <div class="compiler-step" data-step="1">
+                <span class="step-idx tabular">01</span>
+                <span>Ground Red, Blue, and Green cubes from 128×128 overhead RGB</span>
+              </div>
+              <div class="compiler-step" data-step="2">
+                <span class="step-idx tabular">02</span>
+                <span>Pick Blue cube → transit safely → place on Red base</span>
+              </div>
+              <div class="compiler-step" data-step="3">
+                <span class="step-idx tabular">03</span>
+                <span>Pick Green cube → place at apex → verify 18-tick stability hold</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Beat 3: Live Execution HUD (Non-intrusive corner readout during arm motion) -->
+      <div class="story-slide story-slide-hud" id="slide-robot-hud">
+        <div class="execution-hud">
+          <div class="exec-hud-top">
+            <span class="exec-hud-dot" aria-hidden="true"></span>
+            <span class="exec-hud-title">Autonomous Execution</span>
+            <span class="exec-hud-frame tabular" id="hud-frame-counter">00 / 100</span>
+          </div>
+          <div class="exec-hud-phase" id="hud-phase-label">Approaching Blue Cube</div>
+          <div class="exec-hud-track">
+            <div class="exec-hud-fill" id="hud-progress-fill"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Beat 4: Completion & Direct Product Launch -->
+      <div class="story-slide story-slide-complete" id="slide-ctas">
+        <div class="home-container hero-grid">
+          <div class="completion-panel" id="story-cta-hero-block">
+            <div class="hero-eyebrow">
+              <span class="eyebrow-rule" aria-hidden="true"></span>
+              <span>3-Layer Tower Verified</span>
+            </div>
+            <h2 class="completion-title">Take direct control of the workcell.</h2>
+            <p class="completion-lead">
+              Every action in AERO is computed live from estimated perception and verified against physical contact
+              stability — ready for your own instructions in the 3D Studio.
+            </p>
+            <div class="hero-actions">
+              <a href="/studio" class="btn-primary btn-hero-primary" id="btn-hero-launch-primary">
+                <span>Launch 3D Studio</span>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="5" y1="12" x2="19" y2="12"></line>
+                  <polyline points="12 5 19 12 12 19"></polyline>
+                </svg>
+              </a>
+              <a href="/exploded" class="btn-secondary" id="btn-hero-exploded">
+                <span>Inspect Internal Anatomy</span>
+              </a>
+              <a href="#commands" class="btn-ghost" id="btn-explore-specs">
+                <span>Browse commands</span>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Compact Story Progress & Skip Controls -->
+      <div class="story-bottom-bar" id="story-bottom-bar">
+        <div class="story-chapter-rail" role="navigation" aria-label="Story chapters">
+          <button type="button" class="chapter-btn active" data-progress="0.02">01 Overview</button>
+          <button type="button" class="chapter-btn" data-progress="0.33">02 Compile</button>
+          <button type="button" class="chapter-btn" data-progress="0.60">03 Execute</button>
+          <button type="button" class="chapter-btn" data-progress="0.92">04 Launch</button>
+        </div>
+        <button type="button" class="btn-skip-to-studio" id="btn-skip-to-studio"
+          title="Skip 3D sequence to command bench">
+          <span>Skip to commands</span>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polyline points="6 9 12 15 18 9"></polyline>
           </svg>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Main Engineering Overview & Command Bench -->
+  <main class="home-main" id="overview">
+
+    <!-- 1. Verified Manipulation Commands -->
+    <section id="commands" class="home-section">
+      <div class="home-container">
+        <div class="section-head">
+          <h2 class="section-title">Verified Manipulation Tasks</h2>
+          <p class="section-lead">Select any natural-language task below to prefill the Studio composer and observe live
+            trajectory synthesis.</p>
         </div>
-      </div>
 
-      <!-- Floating Skip to Studio Button during animation -->
-      <button class="btn-skip-to-studio" id="btn-skip-to-studio" title="Skip animation and go directly to Studio button">
-        <span>Skip to Studio</span>
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
-          stroke-linecap="round" stroke-linejoin="round">
-          <polyline points="7 13 12 18 17 13"></polyline>
-          <polyline points="7 6 12 11 17 6"></polyline>
-        </svg>
-      </button>
-
-      <!-- Slide 1: Big AERO (Appears smoothly) -->
-      <div class="story-slide" id="slide-aero">
-        <h1 class="giant-aero-title" id="giant-aero-title">AERO</h1>
-      </div>
-
-      <!-- Slide 2: Agentic Execution for Robotic Operations (Appears smoothly) -->
-      <div class="story-slide" id="slide-tagline">
-        <h2 class="sub-agency-title">Agentic Execution for Robotic Operations</h2>
-      </div>
-
-      <!-- Slide 2.5: Interactive Natural Language Instruction Typing Box -->
-      <div class="story-slide" id="slide-prompt">
-        <div class="instruction-box" id="instruction-box">
-          <div class="instruction-top-bar">
-            <div class="terminal-dots">
-              <span class="term-dot term-dot-red"></span>
-              <span class="term-dot term-dot-yellow"></span>
-              <span class="term-dot term-dot-green"></span>
+        <div class="command-ledger" id="story-commands-grid">
+          <a href="/studio?cmd=Make+a+3+layer+tower+of+red,+blue+and+yellow." class="cmd-row">
+            <div class="cmd-row-meta">
+              <span class="cmd-type">Multi-Layer Stack</span>
+              <span class="cmd-constraint tabular">3 layers</span>
             </div>
-          </div>
-          <div class="instruction-input-area">
-            <span class="instruction-prompt-symbol">&gt;</span>
-            <span class="instruction-typed-text" id="instruction-typed-text"></span><span class="instruction-cursor" id="instruction-cursor">|</span>
-          </div>
-          <div class="instruction-footer">
-            <div class="instruction-status-pill" id="instruction-status-pill">
-              <span class="status-spin-dot" id="instruction-spin-dot"></span>
-              <span id="instruction-pill-text">Typing instruction...</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Slide 3: Robot Arm in action making a 3-layer tower frame by frame -->
-      <div class="story-slide story-slide-hud" id="slide-robot-hud">
-        <div class="hud-pill">
-          <span class="hud-pulse-dot"></span>
-          <span class="hud-text">3 Layer Stacking</span>
-          <span class="hud-frame" id="hud-frame-counter">FRAME 00 / 100</span>
-        </div>
-      </div>
-
-      <!-- Slide 4: Description -->
-      <div class="story-slide" id="slide-desc">
-        <p class="story-mission-statement">
-          We enable simulated robots to interpret natural language commands, plan actions, execute operations and
-          perform complex tasks.
-        </p>
-      </div>
-
-      <!-- Slide 5: Stats Strip -->
-      <div class="story-slide" id="slide-stats">
-        <div class="story-stats-grid">
-          <div class="story-stat-card">
-            <div class="stat-number">60 FPS</div>
-            <div class="stat-caption">Physics Simulation Core</div>
-          </div>
-          <div class="story-stat-card">
-            <div class="stat-number">5 DOF</div>
-            <div class="stat-caption">Articulated Kinematics</div>
-          </div>
-          <div class="story-stat-card">
-            <div class="stat-number">6 Cubes</div>
-            <div class="stat-caption">Dynamic Tabletop Entities</div>
-          </div>
-          <div class="story-stat-card">
-            <div class="stat-number">18 Ticks</div>
-            <div class="stat-caption">Physical Stability Hold</div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Slide 6: Try it yourself CTAs & Verified Manipulation Commands -->
-      <div class="story-slide" id="slide-ctas">
-        <div class="story-cta-hero-block" id="story-cta-hero-block">
-          <div class="try-yourself-header">Try it yourself</div>
-          <div class="story-cta-buttons">
-            <a href="/studio" class="btn-primary btn-story-launch" id="btn-hero-launch-primary">
-              <span>Launch Interactive 3D Studio</span>
-              <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1"
-                stroke-linecap="round" stroke-linejoin="round">
-                <polygon points="5 3 19 12 5 21 5 3"></polygon>
-              </svg>
-            </a>
-            <a href="/exploded" class="btn-secondary btn-story-explore" id="btn-hero-exploded" style="border-color: rgba(56, 189, 248, 0.4); color: #38bdf8;">
-              <span>3D Exploded Anatomy</span>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-                stroke-linecap="round" stroke-linejoin="round">
+            <div class="cmd-prompt">“Build a 3-layer tower with red, blue, and yellow.”</div>
+            <div class="cmd-action">
+              <span>Run in Studio</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                aria-hidden="true">
                 <line x1="5" y1="12" x2="19" y2="12"></line>
                 <polyline points="12 5 19 12 12 19"></polyline>
               </svg>
-            </a>
-            <a href="#roadmap" class="btn-secondary btn-story-explore" id="btn-explore-specs">
-              <span>What's Next</span>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-                stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="6 9 12 15 18 9"></polyline>
+            </div>
+          </a>
+
+          <a href="/studio?cmd=Build+a+5+layer+tower+with+all+5+blocks+on+the+target+pad." class="cmd-row">
+            <div class="cmd-row-meta">
+              <span class="cmd-type">Apex Stacking</span>
+              <span class="cmd-constraint tabular">5 layers</span>
+            </div>
+            <div class="cmd-prompt">“Build a 5-layer tower with all 5 blocks on the target pad.”</div>
+            <div class="cmd-action">
+              <span>Run in Studio</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                aria-hidden="true">
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+                <polyline points="12 5 19 12 12 19"></polyline>
               </svg>
-            </a>
-          </div>
+            </div>
+          </a>
+
+          <a href="/studio?cmd=Build+a+6-block+pyramid+tower." class="cmd-row">
+            <div class="cmd-row-meta">
+              <span class="cmd-type">Stepped Geometry</span>
+              <span class="cmd-constraint tabular">6 blocks · 3 tiers</span>
+            </div>
+            <div class="cmd-prompt">“Build a 6-block pyramid tower.”</div>
+            <div class="cmd-action">
+              <span>Run in Studio</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                aria-hidden="true">
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+                <polyline points="12 5 19 12 12 19"></polyline>
+              </svg>
+            </div>
+          </a>
+
+          <a href="/studio?cmd=Make+2+distinct+towers+of+2+blocks+each." class="cmd-row">
+            <div class="cmd-row-meta">
+              <span class="cmd-type">Multi-Zone Assembly</span>
+              <span class="cmd-constraint tabular">2×2 towers</span>
+            </div>
+            <div class="cmd-prompt">“Make 2 distinct towers of 2 blocks each.”</div>
+            <div class="cmd-action">
+              <span>Run in Studio</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                aria-hidden="true">
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+                <polyline points="12 5 19 12 12 19"></polyline>
+              </svg>
+            </div>
+          </a>
+
+          <a href="/studio?cmd=Make+a+block+train+with+all+boxes+in+one+line." class="cmd-row">
+            <div class="cmd-row-meta">
+              <span class="cmd-type">Linear Alignment</span>
+              <span class="cmd-constraint tabular">collinear row</span>
+            </div>
+            <div class="cmd-prompt">“Make a block train with all boxes in one line.”</div>
+            <div class="cmd-action">
+              <span>Run in Studio</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                aria-hidden="true">
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+                <polyline points="12 5 19 12 12 19"></polyline>
+              </svg>
+            </div>
+          </a>
+
+          <a href="/studio?cmd=Pick+the+green+cube+and+place+it+inside+the+target+zone+pad." class="cmd-row">
+            <div class="cmd-row-meta">
+              <span class="cmd-type">Precision Pick &amp; Place</span>
+              <span class="cmd-constraint tabular">±30 mm</span>
+            </div>
+            <div class="cmd-prompt">“Pick the green cube and place it inside the target zone pad.”</div>
+            <div class="cmd-action">
+              <span>Run in Studio</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                aria-hidden="true">
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+                <polyline points="12 5 19 12 12 19"></polyline>
+              </svg>
+            </div>
+          </a>
+
+          <a href="/studio?cmd=Celebrate+task+completion+with+a+victory+pose." class="cmd-row">
+            <div class="cmd-row-meta">
+              <span class="cmd-type">Kinematic Gesture</span>
+              <span class="cmd-constraint tabular">5-DOF profile</span>
+            </div>
+            <div class="cmd-prompt">“Celebrate task completion with a victory pose.”</div>
+            <div class="cmd-action">
+              <span>Run in Studio</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                aria-hidden="true">
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+                <polyline points="12 5 19 12 12 19"></polyline>
+              </svg>
+            </div>
+          </a>
         </div>
-
-        <!-- Verified Manipulation Commands -->
-        <div class="story-commands-wrap" id="commands">
-          <div class="story-commands-header" id="story-commands-header">
-            <h3 class="story-commands-title">Try the following commands</h3>
-          </div>
-
-          <div class="story-commands-grid" id="story-commands-grid">
-            <!-- Command 1 -->
-            <div class="story-cmd-card">
-              <div class="story-cmd-top">
-                <span class="story-cmd-type">Multi Layer Stacking</span>
-                <span class="story-cmd-tag">3 Layers</span>
-              </div>
-              <div class="story-cmd-text">
-                "Build a 3 layer tower with red, blue, and yellow."
-              </div>
-              <div class="story-cmd-footer">
-                <span class="story-cmd-metric">Verified Metric Alignment</span>
-                <a href="/studio?cmd=Make+a+3+layer+tower+of+red,+blue+and+yellow." class="story-cmd-run">
-                  <span>Run in Studio</span> &rarr;
-                </a>
-              </div>
-            </div>
-
-            <!-- Command 2 -->
-            <div class="story-cmd-card">
-              <div class="story-cmd-top">
-                <span class="story-cmd-type">Apex Stacking</span>
-                <span class="story-cmd-tag">5 Layers</span>
-              </div>
-              <div class="story-cmd-text">
-                "Build a 5 layer tower with all 5 blocks on the target pad."
-              </div>
-              <div class="story-cmd-footer">
-                <span class="story-cmd-metric">Full Workcell Utilization</span>
-                <a href="/studio?cmd=Build+a+5+layer+tower+with+all+5+blocks+on+the+target+pad." class="story-cmd-run">
-                  <span>Run in Studio</span> &rarr;
-                </a>
-              </div>
-            </div>
-
-            <!-- Command 3 -->
-            <div class="story-cmd-card">
-              <div class="story-cmd-top">
-                <span class="story-cmd-type">Single Object Pick</span>
-                <span class="story-cmd-tag">Pick &amp; Place</span>
-              </div>
-              <div class="story-cmd-text">
-                "Pick the green cube and place it inside the target zone pad."
-              </div>
-              <div class="story-cmd-footer">
-                <span class="story-cmd-metric">Centering Tolerance &plusmn;30mm</span>
-                <a href="/studio?cmd=Pick+the+green+cube+and+place+it+inside+the+target+zone+pad."
-                  class="story-cmd-run">
-                  <span>Run in Studio</span> &rarr;
-                </a>
-              </div>
-            </div>
-
-            <!-- Command 4 -->
-            <div class="story-cmd-card">
-              <div class="story-cmd-top">
-                <span class="story-cmd-type">Expressive Gesture</span>
-                <span class="story-cmd-tag">Celebration</span>
-              </div>
-              <div class="story-cmd-text">
-                "Celebrate task completion with a victory pose."
-              </div>
-              <div class="story-cmd-footer">
-                <span class="story-cmd-metric">Expressive Motion Profile</span>
-                <a href="/studio?cmd=Celebrate+task+completion+with+a+victory+pose."
-                  class="story-cmd-run">
-                  <span>Run in Studio</span> &rarr;
-                </a>
-              </div>
-            </div>
-
-            <!-- Command 5 -->
-            <div class="story-cmd-card">
-              <div class="story-cmd-top">
-                <span class="story-cmd-type">Multi Zone Assembly</span>
-                <span class="story-cmd-tag">2 Distinct Towers</span>
-              </div>
-              <div class="story-cmd-text">
-                "Make 2 distinct towers of 2 blocks each."
-              </div>
-              <div class="story-cmd-footer">
-                <span class="story-cmd-metric">Collision Clearance Locked</span>
-                <a href="/studio?cmd=Make+2+distinct+towers+of+2+blocks+each." class="story-cmd-run">
-                  <span>Run in Studio</span> &rarr;
-                </a>
-              </div>
-            </div>
-
-            <!-- Command 6 -->
-            <div class="story-cmd-card">
-              <div class="story-cmd-top">
-                <span class="story-cmd-type">Structural Geometry</span>
-                <span class="story-cmd-tag">6-Block Pyramid</span>
-              </div>
-              <div class="story-cmd-text">
-                "Build a 6-block pyramid tower."
-              </div>
-              <div class="story-cmd-footer">
-                <span class="story-cmd-metric">3-Tier Stepped Equilibrium</span>
-                <a href="/studio?cmd=Build+a+6-block+pyramid+tower." class="story-cmd-run">
-                  <span>Run in Studio</span> &rarr;
-                </a>
-              </div>
-            </div>
-
-            <!-- Command 7 -->
-            <div class="story-cmd-card">
-              <div class="story-cmd-top">
-                <span class="story-cmd-type">Linear Alignment</span>
-                <span class="story-cmd-tag">Block Train</span>
-              </div>
-              <div class="story-cmd-text">
-                "Make a block train with all boxes in one line."
-              </div>
-              <div class="story-cmd-footer">
-                <span class="story-cmd-metric">Continuous Linear Formation</span>
-                <a href="/studio?cmd=Make+a+block+train+with+all+boxes+in+one+line." class="story-cmd-run">
-                  <span>Run in Studio</span> &rarr;
-                </a>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <main class="home-container" id="overview">
-
-    <!-- Future Roadmap: The Road Ahead -->
-    <section id="roadmap" class="road-ahead-section">
-      <div class="section-header">
-        <h2 class="section-title">The Road Ahead: Building Toward More Autonomous Robotics</h2>
-      </div>
-
-      <!-- The Broader Goal Panel (First) -->
-      <div class="broader-goal-panel">
-        <div class="broader-goal-content">
-          <div class="broader-goal-header-row">
-            <div class="broader-goal-badge-wrap">
-              <span class="pulse-dot-cyan"></span>
-              <span class="broader-goal-badge">THE BROADER GOAL</span>
-            </div>
-            <span class="broader-goal-phase">End to End Autonomy</span>
-          </div>
-          <h3 class="broader-goal-title">Perception, Planning, Action &amp; Verification in a Continuous Loop</h3>
-          <p class="broader-goal-desc">
-            Rather than treating manipulation as a fixed chain of commands, AERO is building toward a unified
-            architecture
-            that brings perception, planning, action, and verification into an unbroken feedback cycle. By exploring how
-            learned
-            models, explicit planning, geometric constraints, and feedback driven control reinforce one another, robotic
-            systems
-            can become truly adaptive, reliable, and capable of solving complex tasks.
-          </p>
-
-          <!-- Feedback Loop Pipeline Architecture Visual -->
-          <div class="feedback-loop-pipeline">
-            <div class="pipeline-step">
-              <div class="pipeline-step-badge">STEP 01</div>
-              <div class="pipeline-step-title">Observe</div>
-              <div class="pipeline-step-detail">Multi angle visual perception &amp; SLAM</div>
-            </div>
-            <div class="pipeline-arrow" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <polyline points="9 18 15 12 9 6"></polyline>
-              </svg>
-            </div>
-            <div class="pipeline-step">
-              <div class="pipeline-step-badge">STEP 02</div>
-              <div class="pipeline-step-title">Reason</div>
-              <div class="pipeline-step-detail">VLA policies &amp; cognitive decomposition</div>
-            </div>
-            <div class="pipeline-arrow" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <polyline points="9 18 15 12 9 6"></polyline>
-              </svg>
-            </div>
-            <div class="pipeline-step">
-              <div class="pipeline-step-badge">STEP 03</div>
-              <div class="pipeline-step-title">Act</div>
-              <div class="pipeline-step-detail">Joint bounded IK &amp; physical execution</div>
-            </div>
-            <div class="pipeline-arrow" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <polyline points="9 18 15 12 9 6"></polyline>
-              </svg>
-            </div>
-            <div class="pipeline-step">
-              <div class="pipeline-step-badge">STEP 04</div>
-              <div class="pipeline-step-title">Verify &amp; Replan</div>
-              <div class="pipeline-step-detail">Stability checks &amp; autonomous recovery</div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- 3 Core Engineering Focus Pillars (Horizontal Blocks) -->
-      <div class="road-ahead-list">
-        <!-- Pillar 01: Closed Loop Execution & Multi Camera Perception -->
-        <article class="road-card-horizontal">
-          <div class="road-card-left">
-            <span class="road-card-index">01</span>
-            <h3 class="road-card-title">Closed Loop Execution &amp; Multi Camera Perception</h3>
-          </div>
-          <div class="road-card-right">
-            <p class="road-card-desc">
-              Moving beyond fixed sequences to continuous real time perception. Overhead and wrist camera feeds
-              eliminate
-              occlusions, while active execution monitoring verifies grasp stability, detects deviations, and triggers
-              dynamic
-              replanning.
-            </p>
-            <div class="road-tags">
-              <span class="road-tag">Multi Camera Perception</span>
-              <span class="road-tag">Execution Monitoring</span>
-              <span class="road-tag">Dynamic Replanning</span>
-            </div>
-          </div>
-        </article>
-
-        <!-- Pillar 02: Vision Language Action Integration -->
-        <article class="road-card-horizontal">
-          <div class="road-card-left">
-            <span class="road-card-index">02</span>
-            <h3 class="road-card-title">Vision Language Action (VLA) Integration</h3>
-          </div>
-          <div class="road-card-right">
-            <p class="road-card-desc">
-              Integrating pretrained VLA models (including Google VLA and OpenVLA) to bind visual observations and
-              natural
-              language to physical control, interfacing learned policies with inverse kinematics, joint constraints, and
-              latency aware arbitration.
-            </p>
-            <div class="road-tags">
-              <span class="road-tag">Google VLA &amp; OpenVLA</span>
-              <span class="road-tag">Kinematic Safety Bounds</span>
-              <span class="road-tag">Action Arbitration</span>
-            </div>
-          </div>
-        </article>
-
-        <!-- Pillar 03: Expanding Simulation Scenarios -->
-        <article class="road-card-horizontal">
-          <div class="road-card-left">
-            <span class="road-card-index">03</span>
-            <h3 class="road-card-title">Expanding Simulation Scenarios</h3>
-          </div>
-          <div class="road-card-right">
-            <p class="road-card-desc">
-              Evaluating AERO across complex assemblies, unfamiliar geometries, and unexpected failure modes. Simulation
-              provides
-              a controlled sandbox for measuring task completion, recovery behaviors, and policy consistency before
-              physical deployment.
-            </p>
-            <div class="road-tags">
-              <span class="road-tag">Complex Assemblies</span>
-              <span class="road-tag">Failure Injection</span>
-              <span class="road-tag">Hardware Transfer Bench</span>
-            </div>
-          </div>
-        </article>
       </div>
     </section>
 
-    <!-- Capabilities Grid -->
-    <section id="capabilities">
-      <div class="section-header">
-        <h2 class="section-title">Core Engineering Foundations</h2>
-      </div>
-
-      <div class="features-grid">
-        <!-- Card 1: VLA Core -->
-        <article class="feature-card">
-          <div class="feature-icon-box">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-              stroke-linecap="round" stroke-linejoin="round">
-              <path
-                d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" />
-            </svg>
+    <!-- 2. Closed-Loop Perception-Planning-Execution Architecture -->
+    <section id="architecture" class="home-section section-bordered">
+      <div class="home-container">
+        <div class="arch-intro">
+          <div class="arch-intro-main">
+            <h2 class="section-title">Perception, planning, and verification in one loop</h2>
+            <p class="section-lead">
+              AERO avoids brittle open-loop playback. Overhead and wrist visual observations continuously ground a 3D
+              semantic map, feed hierarchical DAG planning, and verify physical contact stability after every release.
+            </p>
           </div>
-          <h3 class="feature-title">Autonomous Vision Language Action</h3>
-          <p class="feature-desc">
-            Unified cognitive reasoning engine. Ingests natural language commands and spatial memory to synthesize
-            metric trajectories, high precision pick and place waypoints, and gesture actions with instant deterministic
-            execution.
-          </p>
-        </article>
-
-        <!-- Card 2: 3D Semantic Spatial Mapping -->
-        <article class="feature-card">
-          <div class="feature-icon-box">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-              stroke-linecap="round" stroke-linejoin="round">
-              <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
-              <polyline points="2 17 12 22 22 17"></polyline>
-              <polyline points="2 12 12 17 22 12"></polyline>
-            </svg>
+          <div class="arch-intro-meta">
+            <div class="spec-datum">
+              <span class="datum-key">Control Rate</span>
+              <span class="datum-val tabular">60 Hz Physics · 5 Hz Policy</span>
+            </div>
+            <div class="spec-datum">
+              <span class="datum-key">Hardware Twin</span>
+              <span class="datum-val tabular">SO-100 · Feetech STS3215</span>
+            </div>
           </div>
-          <h3 class="feature-title">3D Semantic Spatial SLAM</h3>
-          <p class="feature-desc">
-            Persistent spatial affordance memory tracking entity bounding volumes, contact relationships, grasp
-            clearances, and dynamic tower layer states (Base, Mid, Apex).
-          </p>
-        </article>
+        </div>
 
-        <!-- Card 3: Zero-Impulse Kinematics -->
-        <article class="feature-card">
-          <div class="feature-icon-box">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-              stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="3"></circle>
-              <path
-                d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z">
-              </path>
-            </svg>
+        <!-- 4-Stage Pipeline Rail -->
+        <div class="pipeline-rail" role="list">
+          <div class="pipeline-node" role="listitem">
+            <span class="node-index tabular">01</span>
+            <h3 class="node-title">Observe</h3>
+            <p class="node-desc">128×128 orthographic RGB, metric depth, and eye-in-hand wrist views localize tabletop
+              blocks without ground-truth cheating.</p>
           </div>
-          <h3 class="feature-title">Zero Impulse Kinematics</h3>
-          <p class="feature-desc">
-            5 DOF analytical geometric IK with contact stabilization dwell, anti topple stationary jaw release, and
-            dynamic transit altitude clamping (&le; 1.12m) to prevent toppling during multi layer stacking.
-          </p>
-        </article>
-
-        <!-- Card 4: Frontier Exploration -->
-        <article class="feature-card">
-          <div class="feature-icon-box">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-              stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="10"></circle>
-              <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"></polygon>
-            </svg>
+          <div class="pipeline-node" role="listitem">
+            <span class="node-index tabular">02</span>
+            <h3 class="node-title">Ground &amp; Reason</h3>
+            <p class="node-desc">Vision-Language-Action parsing and H-JEPA subgoal decomposition compile instructions
+              into ordered spatial constraints.</p>
           </div>
-          <h3 class="feature-title">Tabletop Frontier Exploration</h3>
-          <p class="feature-desc">
-            Autonomous multi view visual scanning across NW, NE, SW, and SE table quadrants at safe hover altitude
-            (0.855m) to resolve occlusions and guarantee 100% table coverage.
-          </p>
-        </article>
-
-        <!-- Card 5: Three.js 3D Viewport -->
-        <article class="feature-card">
-          <div class="feature-icon-box">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-              stroke-linecap="round" stroke-linejoin="round">
-              <rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect>
-              <line x1="8" y1="21" x2="16" y2="21"></line>
-              <line x1="12" y1="17" x2="12" y2="21"></line>
-            </svg>
+          <div class="pipeline-node" role="listitem">
+            <span class="node-index tabular">03</span>
+            <h3 class="node-title">Execute</h3>
+            <p class="node-desc">5-DOF analytical inverse kinematics drives joint-bounded trajectories with contact
+              dwell and obstacle-clear transit.</p>
           </div>
-          <h3 class="feature-title">60 FPS WebGL Studio</h3>
-          <p class="feature-desc">
-            Monochromatic noir Three.js 3D viewport featuring an articulated Panda style cobot, OrbitControls, studio
-            lighting, glowing TCP trajectory trails, and multi camera perspectives (Orbit & Top View).
-          </p>
-        </article>
-
-        <!-- Card 6: ROS 2 Package Integration -->
-        <article class="feature-card">
-          <div class="feature-icon-box">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-              stroke-linecap="round" stroke-linejoin="round">
-              <path
-                d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z">
-              </path>
-              <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
-              <line x1="12" y1="22.08" x2="12" y2="12"></line>
-            </svg>
+          <div class="pipeline-node" role="listitem">
+            <span class="node-index tabular">04</span>
+            <h3 class="node-title">Verify &amp; Recover</h3>
+            <p class="node-desc">18-tick stationary hold checks confirm stack equilibrium; latent anomaly residuals
+              trigger closed-loop recovery subgoals.</p>
           </div>
-          <h3 class="feature-title">Native ROS 2 Ecosystem</h3>
-          <p class="feature-desc">
-            Complete ROS 2 package (<code
-              style="font-family: var(--font-mono); font-size: 0.85em;">vla_robot_arm</code>) with cognitive thought
-            publishers, action plan streams, semantic map nodes, and launch configurations for ROS 2 Humble/Jazzy.
-          </p>
-        </article>
+        </div>
       </div>
     </section>
+
+    <!-- 3. Asymmetric System Specifications -->
+    <section id="specifications" class="home-section section-bordered">
+      <div class="home-container specs-layout">
+        <div class="specs-aside">
+          <h2 class="section-title">Engineered for deterministic inspection</h2>
+          <p class="section-lead">
+            Every layer of the stack exposes real state — from pixel centroids and semantic relations to actuator bus
+            load and mechanical assembly.
+          </p>
+          <div class="specs-aside-links">
+            <a href="/studio" class="btn-primary">
+              <span>Launch Studio</span>
+            </a>
+            <a href="/exploded" class="btn-secondary">
+              <span>Inspect Hardware Twin</span>
+            </a>
+          </div>
+        </div>
+
+        <div class="specs-ledger">
+          <div class="spec-row">
+            <div class="spec-row-head">
+              <span class="spec-index tabular">01</span>
+              <h3 class="spec-name">Vision-Language-Action Engine</h3>
+            </div>
+            <p class="spec-detail">
+              Supports optional Google Gemini multimodal reasoning alongside a zero-dependency deterministic spatial
+              planner for predictable offline execution.
+            </p>
+          </div>
+
+          <div class="spec-row">
+            <div class="spec-row-head">
+              <span class="spec-index tabular">02</span>
+              <h3 class="spec-name">3D Semantic Spatial Memory</h3>
+            </div>
+            <p class="spec-detail">
+              Maintains object bounding volumes, support graphs, grasp affordances, and dynamic layer assignments across
+              Base, Mid, and Apex tiers.
+            </p>
+          </div>
+
+          <div class="spec-row">
+            <div class="spec-row-head">
+              <span class="spec-index tabular">03</span>
+              <h3 class="spec-name">Zero-Impulse Kinematics</h3>
+            </div>
+            <p class="spec-detail">
+              Closed-form 5-DOF analytical IK with stationary jaw release and transit altitude clamping so multi-layer
+              stacks settle cleanly without toppling.
+            </p>
+          </div>
+
+          <div class="spec-row">
+            <div class="spec-row-head">
+              <span class="spec-index tabular">04</span>
+              <h3 class="spec-name">Tabletop Frontier Exploration</h3>
+            </div>
+            <p class="spec-detail">
+              Autonomous quadrant scanning across NW, NE, SW, and SE sectors at safe hover altitude updates an occupancy
+              grid and resolves occlusions.
+            </p>
+          </div>
+
+          <div class="spec-row">
+            <div class="spec-row-head">
+              <span class="spec-index tabular">05</span>
+              <h3 class="spec-name">Interactive Exploded Hardware Twin</h3>
+            </div>
+            <p class="spec-detail">
+              Inspect internal Feetech STS3215 servos, 1:345 steel reduction gearsets, 12-bit magnetic encoders, and
+              daisy-chained TTL UART harnesses in 3D.
+            </p>
+          </div>
+
+          <div class="spec-row">
+            <div class="spec-row-head">
+              <span class="spec-index tabular">06</span>
+              <h3 class="spec-name">Native ROS 2 Integration</h3>
+            </div>
+            <p class="spec-detail">
+              Includes the <code class="inline-code">vla_robot_arm</code> ROS 2 package with thought stream publishers,
+              action plans, and semantic map nodes for Humble and Jazzy.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
   </main>
 
-  <!-- Footer -->
-  <footer>
-    <div class="home-container footer-wrapper"
-      style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 20px;">
-      <div style="display: flex; flex-direction: column; gap: 8px;">
-        <div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap;">
-          <div style="display: flex; align-items: center; gap: 8px;">
-            <img src="/logo.png" alt="AERO Logo"
-              style="width: 20px; height: 20px; border-radius: 4px; object-fit: cover; border: 1px solid var(--border-glass-bright);">
-            <span style="color: #fff; font-weight: 600;">AERO Studio</span>
-            <span style="font-family: var(--font-mono); margin-left: 6px; font-size: 0.75rem;">v2.4.0 stable</span>
-          </div>
-          <span style="color: var(--border-glass-bright); font-size: 0.85rem;">•</span>
-          <div style="font-size: 0.84rem; color: var(--text-dim);">
-            Created by <a href="https://the-dhruvgupta-portfolio.vercel.app/" target="_blank" rel="noopener noreferrer"
-              style="color: #fff; text-decoration: underline; text-underline-offset: 3px; font-weight: 500;">Dhruv
-              Gupta</a>
-          </div>
+  <!-- Minimal Colophon Footer -->
+  <footer class="home-footer">
+    <div class="home-container footer-inner">
+      <div class="footer-brand-col">
+        <div class="footer-brand-line">
+          <img src="/logo.png" alt="" width="18" height="18" class="footer-logo">
+          <span class="footer-wordmark">AERO</span>
+          <span class="footer-version tabular">v2.4.0</span>
         </div>
-        <div style="font-size: 0.80rem; color: var(--text-dim); line-height: 1.45;">
-          Workcell &amp; simulation standards inspired by <a href="https://github.com/ONISCOR/VSArena" target="_blank"
-            rel="noopener noreferrer"
-            style="color: #d4d4d8; text-decoration: underline; text-underline-offset: 3px; font-weight: 500;">VSArena</a>
-          (Aran Kair / ONISCOR).
-        </div>
+        <p class="footer-credit">
+          Created by <a href="https://the-dhruvgupta-portfolio.vercel.app/" target="_blank"
+            rel="noopener noreferrer">Dhruv Gupta</a> · Workcell standards inspired by <a
+            href="https://github.com/ONISCOR/VSArena" target="_blank" rel="noopener noreferrer">VSArena</a>.
+        </p>
       </div>
-      <div class="footer-links" style="display: flex; align-items: center; gap: 20px;">
-        <a href="https://the-dhruvgupta-portfolio.vercel.app/" target="_blank" rel="noopener noreferrer"
-          class="footer-link"
-          style="color: #fff; font-weight: 500; display: inline-flex; align-items: center; gap: 4px;">
-          <span>Portfolio</span>
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-            stroke-linecap="round" stroke-linejoin="round">
-            <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
-            <polyline points="15 3 21 3 21 9"></polyline>
-            <line x1="10" y1="14" x2="21" y2="3"></line>
-          </svg>
-        </a>
+
+      <div class="footer-links">
         <a href="/studio" class="footer-link">3D Studio</a>
-        <a href="#roadmap" class="footer-link">The Road Ahead</a>
-        <a href="#capabilities" class="footer-link">Foundations</a>
+        <a href="/exploded" class="footer-link">Internal Anatomy</a>
         <a href="#commands" class="footer-link">Commands</a>
+        <a href="#architecture" class="footer-link">Architecture</a>
+        <a href="https://the-dhruvgupta-portfolio.vercel.app/" target="_blank" rel="noopener noreferrer"
+          class="footer-link">Portfolio</a>
       </div>
     </div>
   </footer>
 
-  <!-- Script for live status polling and smooth anchor navigation on home page -->
+  <!-- Live Status Polling & Chapter Navigation -->
   <script>
     document.addEventListener('DOMContentLoaded', async () => {
       try {
@@ -636,68 +515,36 @@
         if (resp.ok) {
           const dot = document.getElementById('server-status-dot');
           const text = document.getElementById('server-status-text');
-          if (dot) dot.style.backgroundColor = '#10b981';
-          if (text) text.innerText = 'ONLINE / 60 FPS';
+          if (dot) dot.classList.add('online');
+          if (text) text.textContent = 'ONLINE · 60 Hz';
         }
       } catch (e) {
+        const dot = document.getElementById('server-status-dot');
         const text = document.getElementById('server-status-text');
-        if (text) text.innerText = 'OFFLINE';
+        if (dot) dot.classList.add('offline');
+        if (text) text.textContent = 'OFFLINE';
       }
 
-      // Smooth scroll navigation to Top for Overview / Brand links
-      document.querySelectorAll('a[href="#top"], a[href="#"]').forEach(link => {
+      document.querySelectorAll('a[href="#top"]').forEach(link => {
         link.addEventListener('click', (e) => {
           e.preventDefault();
           window.scrollTo({ top: 0, behavior: 'smooth' });
         });
       });
 
-      // Smooth scroll navigation to Commands in the scrollytelling section
-      document.querySelectorAll('a[href="#commands"]').forEach(link => {
-        link.addEventListener('click', (e) => {
-          e.preventDefault();
-          const story = document.getElementById('scroll-story');
-          if (story) {
-            const targetY = story.offsetTop + story.offsetHeight - window.innerHeight;
-            window.scrollTo({ top: targetY, behavior: 'smooth' });
-          }
-        });
-      });
-
-      // Dynamic navbar visibility: hidden only during scroll robot story, visible for bottom sections
       const navbar = document.getElementById('navbar');
-      const overview = document.getElementById('overview');
-      const story = document.getElementById('scroll-story');
-
-      function updateNavbarVisibility() {
+      function updateNavbarState() {
         if (!navbar) return;
-        if (overview) {
-          const rect = overview.getBoundingClientRect();
-          // Overview begins right below the robot story. When it reaches near the viewport top, show navbar
-          if (rect.top <= 80) {
-            navbar.classList.add('navbar-visible');
-          } else {
-            navbar.classList.remove('navbar-visible');
-          }
-        } else if (story) {
-          const storyBottom = story.offsetTop + story.offsetHeight;
-          if (window.scrollY >= storyBottom - window.innerHeight + 80) {
-            navbar.classList.add('navbar-visible');
-          } else {
-            navbar.classList.remove('navbar-visible');
-          }
-        }
+        navbar.classList.toggle('is-scrolled', window.scrollY > 24);
       }
-
-      window.addEventListener('scroll', updateNavbarVisibility, { passive: true });
-      window.addEventListener('resize', updateNavbarVisibility);
-      updateNavbarVisibility();
+      window.addEventListener('scroll', updateNavbarState, { passive: true });
+      updateNavbarState();
     });
   </script>
 
   <!-- Three.js Core and Scroll Robot Storytelling Engine -->
   <script src="/js/vendor/three.min.js"></script>
-  <script src="/js/scroll_robot_story.js?v=12.0"></script>
+  <script src="/js/scroll_robot_story.js?v=24.0"></script>
 </body>
 
 </html>

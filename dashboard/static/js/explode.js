@@ -61,12 +61,17 @@ export class Exploder {
 // HTML labels pinned to points on parts, laid out in two columns beside the model with
 // leader lines, so they never cover the thing they name. Container must overlay the canvas.
 export class Labels {
-  constructor(container, camera, canvas, { margin = 24, gap = 6 } = {}) {
-    Object.assign(this, { container, camera, canvas, margin, gap, items: [] });
+  constructor(container, camera, canvas, { margin = 24, gap = 6, getMargins = null } = {}) {
+    Object.assign(this, { container, camera, canvas, margin, gap, getMargins, items: [], visible: true });
     container.style.pointerEvents = "none";
     this.svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     Object.assign(this.svg.style, { position: "absolute", inset: "0", width: "100%", height: "100%", overflow: "visible" });
     container.appendChild(this.svg);
+  }
+
+  setVisible(on) {
+    this.visible = Boolean(on);
+    this.container.style.display = this.visible ? "" : "none";
   }
 
   add(object, text, { anchor = [0, 0, 0], note = "" } = {}) {
@@ -86,8 +91,15 @@ export class Labels {
   }
 
   update() {
+    if (!this.visible) return;
     const r = this.canvas.getBoundingClientRect();
-    const mid = r.width / 2;
+    if (r.width < 10 || r.height < 10) return;
+    const m = typeof this.getMargins === "function" ? (this.getMargins(r) || {}) : {};
+    const leftM = m.left ?? this.margin;
+    const rightM = m.right ?? this.margin;
+    const topM = m.top ?? this.margin;
+    const bottomM = m.bottom ?? this.margin;
+    const mid = leftM + (r.width - leftM - rightM) / 2;
     const shown = [];
     for (const it of this.items) {
       _v.copy(it.anchor);
@@ -105,16 +117,16 @@ export class Labels {
     // two columns; within each, keep the anchors' vertical order and push apart overlaps
     for (const left of [true, false]) {
       const col = shown.filter((it) => (it.sx < mid) === left).sort((a, b) => a.sy - b.sy);
-      let y = this.margin;
+      let y = topM;
       for (const it of col) { it.ly = Math.max(it.sy - it.h / 2, y); y = it.ly + it.h + this.gap; }
-      const over = y - this.gap - (r.height - this.margin);
-      if (over > 0) for (const it of col) it.ly -= over;   // shift the column up if it runs off
+      const over = y - this.gap - (r.height - bottomM);
+      if (over > 0) for (const it of col) it.ly = Math.max(topM, it.ly - over);   // shift the column up if it runs off
       for (const it of col) {
-        const x = left ? this.margin : r.width - this.margin - it.w;
+        const x = left ? leftM : r.width - rightM - it.w;
         it.el.style.transform = `translate(${x}px, ${it.ly}px)`;
         it.el.style.textAlign = left ? "left" : "right";
         const ex = left ? x + it.w + 6 : x - 6, ey = it.ly + it.h / 2;
-        const bend = left ? ex + 18 : ex - 18;
+        const bend = left ? ex + 16 : ex - 16;
         it.line.setAttribute("d", `M${ex},${ey} L${bend},${ey} L${it.sx},${it.sy}`);
         it.el.classList.toggle("focus", it.focus);
         it.line.classList.toggle("focus", it.focus);

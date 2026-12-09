@@ -31,10 +31,10 @@ from simulation.constants import (
     BLOCK_TARGETS,
 )
 from simulation.camera import render_camera_frame, encode_image_base64, world_to_pixel
-from .cost_tracker import VLACostTracker
+from .cost_tracker import DEFAULT_MODEL, VLACostTracker, redact_api_key, sanitize_api_key
 from .instruction_interpreter import InstructionInterpreter
 
-# Support both modern Google GenAI SDK (google-genai v1.x) and legacy (google-generativeai)
+# Require google-genai SDK (per-client key isolation; never uses process-global legacy configure)
 import warnings
 warnings.filterwarnings("ignore", category=FutureWarning)
 
@@ -47,15 +47,7 @@ try:
 except ImportError:
     pass
 
-try:
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        import google.generativeai as legacy_genai
-    HAS_LEGACY_GENAI = True
-except ImportError:
-    pass
-
-GOOGLE_GENAI_AVAILABLE = HAS_NEW_GENAI or HAS_LEGACY_GENAI
+GOOGLE_GENAI_AVAILABLE = HAS_NEW_GENAI
 
 class GoogleVLAAgent:
     """
@@ -66,10 +58,13 @@ class GoogleVLAAgent:
       1. Live Google Gemini Multimodal Cloud VLA (when API key is provided)
       2. Embedded Deterministic VLA Runtime (zero-cost offline fallback)
     """
-    def __init__(self, api_key: Optional[str] = None, model_name: str = "gemini-2.5-flash"):
-        self.api_key = (api_key or os.environ.get("GEMINI_API_KEY", "") or os.environ.get("GOOGLE_API_KEY", "")).strip()
-        self.model_name = model_name
-        self.interpreter = InstructionInterpreter(api_key=self.api_key, model_name=self.model_name)
+    def __init__(self, api_key: Optional[str] = None, model_name: str = DEFAULT_MODEL):
+        raw_key = api_key if api_key is not None else (
+            os.environ.get("GEMINI_API_KEY", "") or os.environ.get("GOOGLE_API_KEY", "")
+        )
+        self.api_key = sanitize_api_key(raw_key)
+        self._model_name = (model_name or DEFAULT_MODEL).strip() or DEFAULT_MODEL
+        self.interpreter = InstructionInterpreter(api_key=self.api_key, model_name=self._model_name)
         self.active_plan: List[Dict[str, Any]] = []
         self.current_step_idx: int = 0
         self.latest_thought: str = "System ready. Awaiting natural-language command."
@@ -81,6 +76,20 @@ class GoogleVLAAgent:
         self._execution_mode: str = "auto"
 
     @property
+    def model_name(self) -> str:
+        return self._model_name
+
+    @model_name.setter
+    def model_name(self, value: Optional[str]):
+        cleaned = (value or "").strip() or DEFAULT_MODEL
+        self._model_name = cleaned
+        if hasattr(self, "interpreter") and self.interpreter is not None:
+            self.interpreter.set_model(cleaned)
+
+    def set_model(self, model_name: Optional[str]):
+        self.model_name = model_name
+
+    @property
     def execution_mode(self) -> str:
         return getattr(self, "_execution_mode", "auto")
 
@@ -90,15 +99,20 @@ class GoogleVLAAgent:
         if hasattr(self, "interpreter") and self.interpreter is not None:
             self.interpreter.execution_mode = mode
 
-    def set_api_key(self, api_key: str):
-        self.api_key = (api_key or "").strip()
+    def set_api_key(self, api_key: Optional[str]):
+        self.api_key = sanitize_api_key(api_key)
         self.last_api_error = None
         self.interpreter.set_api_key(self.api_key)
-        print(f"[Google VLA] API Key set (length: {len(self.api_key)}). Live Gemini calls enabled.")
+        if self.api_key:
+            print("[Google VLA] Session API key updated. Live Gemini calls enabled.")
+        else:
+            self.active_mode = "embedded"
+            print("[Google VLA] Session API key cleared. Deterministic offline mode active.")
 
-    def test_api_key(self, test_key: Optional[str] = None) -> Tuple[bool, str]:
-        """Tests whether the API key is valid by making a lightweight ping to Gemini."""
-        key_to_test = (test_key or self.api_key or "").strip()
+    def test_api_key(self, test_key: Optional[str] = None, model_name: Optional[str] = None) -> Tuple[bool, str]:
+        """Tests whether the API key and model are valid via a session-isolated ping to Gemini."""
+        key_to_test = sanitize_api_key(test_key if test_key is not None else self.api_key)
+        target_model = (model_name or self.model_name or DEFAULT_MODEL).strip()
         if not key_to_test:
             return False, "API key is empty."
 
@@ -106,21 +120,15 @@ class GoogleVLAAgent:
             if HAS_NEW_GENAI:
                 client = genai.Client(api_key=key_to_test)
                 resp = client.models.generate_content(
-                    model=self.model_name,
+                    model=target_model,
                     contents="ping",
                 )
-                if resp and resp.text:
-                    return True, f"Successfully connected to Google Gemini ({self.model_name})!"
-            elif HAS_LEGACY_GENAI:
-                legacy_genai.configure(api_key=key_to_test)
-                model = legacy_genai.GenerativeModel(self.model_name)
-                resp = model.generate_content("ping")
-                if resp and resp.text:
-                    return True, f"Successfully connected to Google Gemini ({self.model_name})!"
+                if resp and getattr(resp, "text", None):
+                    return True, f"Successfully connected to Google Gemini ({target_model})!"
             else:
-                return False, "Google GenAI SDK is not installed in Python environment."
+                return False, "Isolated google-genai SDK is not installed in Python environment."
         except Exception as e:
-            return False, f"Google Gemini API error: {str(e)}"
+            return False, f"Google Gemini API error: {redact_api_key(e, key_to_test)}"
 
         return False, "No response received from Google Gemini API."
 
@@ -285,8 +293,9 @@ class GoogleVLAAgent:
                 if live_result:
                     return live_result
             except Exception as e:
-                self.last_api_error = str(e)
-                print(f"[Google VLA] Live Gemini API error: {e}. Falling back to embedded VLA policy.")
+                safe_err = redact_api_key(e, self.api_key)
+                self.last_api_error = safe_err
+                print(f"[Google VLA] Live Gemini API error: {safe_err}. Falling back to embedded VLA policy.")
         else:
             if not self.api_key:
                 self.last_api_error = "No API key configured. Enter your Gemini API key in Settings to connect to Google Cloud VLA."
@@ -361,17 +370,8 @@ Output a JSON object ONLY with the following schema:
             if usage:
                 p_tokens = getattr(usage, "prompt_token_count", None)
                 c_tokens = getattr(usage, "candidates_token_count", None)
-        elif HAS_LEGACY_GENAI:
-            legacy_genai.configure(api_key=self.api_key)
-            model = legacy_genai.GenerativeModel(self.model_name)
-            response = model.generate_content([prompt, image])
-            text = response.text or ""
-            usage = getattr(response, "usage_metadata", None)
-            if usage:
-                p_tokens = getattr(usage, "prompt_token_count", None)
-                c_tokens = getattr(usage, "candidates_token_count", None)
         else:
-            raise RuntimeError("Neither google.genai nor google.generativeai SDK is available.")
+            raise RuntimeError("Isolated google.genai SDK is not available.")
 
         self.last_api_error = None
         cost_entry = self.cost_tracker.record_call(

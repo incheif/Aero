@@ -4,26 +4,28 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>AERO | Execution Stream &amp; Audit Terminal</title>
+  <title>AERO · Execution Stream</title>
   <link rel="icon" type="image/png" href="/logo.png">
   <link rel="apple-touch-icon" href="/logo.png">
+
   <script>
     (function () {
       try {
-        var savedTheme = localStorage.getItem('AERO_THEME') || 'dark';
-        if (savedTheme === 'light') {
-          document.documentElement.setAttribute('data-theme', 'light');
-        } else {
-          document.documentElement.setAttribute('data-theme', 'dark');
-        }
-      } catch (e) { }
+        var raw = localStorage.getItem('AERO_THEME') || 'graphite';
+        var aliasMap = { 'dark': 'graphite', 'monochrome': 'graphite', 'cyberpunk': 'graphite', 'high-contrast': 'midnight', 'solar-amber': 'solar-light' };
+        var theme = aliasMap[raw] || raw;
+        if (!['graphite', 'midnight', 'light', 'solar-light'].includes(theme)) theme = 'graphite';
+        document.documentElement.setAttribute('data-theme', theme);
+      } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="/css/style.css?v=5.1">
+
+  <link rel="stylesheet" href="/css/tokens.css?v=24.0">
+  <link rel="stylesheet" href="/css/style.css?v=24.0">
   <style>
-    body {
-      background-color: var(--bg-primary, #09090b);
-      color: var(--text-main, #f4f4f5);
+    body.logs-page {
+      background-color: var(--bg-void);
+      color: var(--text-primary);
       margin: 0;
       padding: 0;
       height: 100vh;
@@ -31,231 +33,136 @@
       display: flex;
       flex-direction: column;
       overflow: hidden;
-      font-family: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
-      transition: background-color 0.2s ease, color 0.2s ease;
-    }
-
-    [data-theme="light"] body {
-      background-color: #f4f4f6;
-      color: #09090b;
-    }
-
-    [data-theme="light"] .logs-standalone-header {
-      background: rgba(255, 255, 255, 0.94);
-      border-bottom: 1px solid rgba(0, 0, 0, 0.09);
-    }
-
-    [data-theme="light"] .brand-standalone .brand-icon {
-      background: #ffffff;
-      border-color: rgba(0, 0, 0, 0.15);
-    }
-
-    [data-theme="light"] .brand-standalone .brand-title {
-      color: #09090b;
-    }
-
-    [data-theme="light"] .live-status-pill {
-      background: rgba(0, 0, 0, 0.04);
-      border-color: rgba(0, 0, 0, 0.10);
-      color: #3f3f46;
-    }
-
-    [data-theme="light"] #session-display {
-      color: #09090b !important;
-    }
-
-    [data-theme="light"] .btn-return-studio {
-      background: rgba(0, 0, 0, 0.04);
-      border-color: rgba(0, 0, 0, 0.12);
-      color: #09090b;
-    }
-
-    [data-theme="light"] .btn-return-studio:hover {
-      background: #09090b;
-      color: #ffffff;
-      border-color: #09090b;
-    }
-
-    [data-theme="light"] .logs-toolbar {
-      border-bottom: 1px solid rgba(0, 0, 0, 0.08);
-    }
-
-    [data-theme="light"] .log-filter-chip {
-      background: rgba(0, 0, 0, 0.04);
-      border-color: rgba(0, 0, 0, 0.08);
-      color: #52525b;
-    }
-
-    [data-theme="light"] .log-filter-chip.active {
-      background: #09090b;
-      border-color: #09090b;
-      color: #ffffff;
-    }
-
-    [data-theme="light"] .log-filter-chip:hover:not(.active) {
-      background: rgba(0, 0, 0, 0.08);
-      color: #09090b;
-    }
-
-    [data-theme="light"] .logs-search-input {
-      background: #ffffff;
-      border-color: rgba(0, 0, 0, 0.12);
-      color: #09090b;
-    }
-
-    [data-theme="light"] .logs-search-input:focus {
-      border-color: #09090b;
-    }
-
-    [data-theme="light"] .logs-scroll-viewport {
-      background: #ffffff;
-      border-color: rgba(0, 0, 0, 0.09);
-      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
-    }
-
-    [data-theme="light"] .log-card {
-      background: #f8f8fa;
-      border-color: rgba(0, 0, 0, 0.06);
-    }
-
-    [data-theme="light"] .log-summary-text {
-      color: #09090b;
-    }
-
-    [data-theme="light"] .log-step-badge {
-      background: rgba(0, 0, 0, 0.06);
-      border-color: rgba(0, 0, 0, 0.10);
-      color: #09090b;
-    }
-
-    [data-theme="light"] .log-details-block {
-      background: #ffffff;
-      border-color: rgba(0, 0, 0, 0.08);
-      color: #18181b;
+      font-family: var(--font-sans);
     }
 
     .logs-standalone-header {
-      height: 56px;
-      background: rgba(14, 14, 18, 0.95);
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      height: var(--header-height);
+      flex-shrink: 0;
+      background: var(--bg-glass);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border-subtle);
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 0 24px;
-      flex-shrink: 0;
-      backdrop-filter: blur(16px);
-      z-index: 20;
+      padding: 0 var(--space-5);
+      gap: var(--space-4);
+    }
+
+    .header-left {
+      display: flex;
+      align-items: center;
+      gap: var(--space-4);
+      min-width: 0;
     }
 
     .brand-standalone {
-      display: flex;
+      display: inline-flex;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
       text-decoration: none;
-      color: inherit;
+      color: var(--text-primary);
+      white-space: nowrap;
     }
 
-    .brand-standalone .brand-icon {
-      width: 32px;
-      height: 32px;
-      background: #000;
-      border: 1px solid rgba(255, 255, 255, 0.15);
-      border-radius: 6px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      overflow: hidden;
+    .brand-standalone img {
+      width: 24px;
+      height: 24px;
+      border-radius: var(--radius-xs);
+      object-fit: cover;
     }
 
-    .brand-standalone .brand-title {
-      font-size: 1.05rem;
-      font-weight: 700;
+    .brand-title {
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: 0.9375rem;
       letter-spacing: -0.02em;
     }
 
     .brand-subtitle-badge {
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 0.65rem;
-      padding: 2px 8px;
-      border-radius: 9999px;
-      background: rgba(168, 85, 247, 0.15);
-      border: 1px solid rgba(168, 85, 247, 0.35);
-      color: #d8b4fe;
-      margin-left: 8px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      color: var(--text-secondary);
+      background: var(--bg-surface);
+      padding: 2px 7px;
+      border-radius: var(--radius-xs);
+      border: 1px solid var(--border-subtle);
     }
 
     .header-actions {
       display: flex;
       align-items: center;
-      gap: 14px;
+      gap: var(--space-3);
+      flex-shrink: 0;
+    }
+
+    .primary-nav {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 2px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+    }
+
+    .nav-link {
+      display: inline-flex;
+      align-items: center;
+      height: 26px;
+      padding: 0 10px;
+      border-radius: var(--radius-xs);
+      font-size: var(--text-xs);
+      font-weight: 500;
+      color: var(--text-secondary);
+      text-decoration: none;
+      white-space: nowrap;
+    }
+
+    .nav-link:hover {
+      color: var(--text-primary);
+    }
+
+    .nav-link.active {
+      color: var(--text-primary);
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-default);
     }
 
     .live-status-pill {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 0.72rem;
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      padding: 4px 10px;
-      border-radius: 9999px;
-      color: #a1a1aa;
-    }
-
-    .live-dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: #10b981;
-      box-shadow: 0 0 8px #10b981;
-      animation: pulse-dot 2s infinite ease-in-out;
-    }
-
-    @keyframes pulse-dot {
-
-      0%,
-      100% {
-        opacity: 1;
-        transform: scale(1);
-      }
-
-      50% {
-        opacity: 0.4;
-        transform: scale(0.85);
-      }
-    }
-
-    .btn-return-studio {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      background: rgba(255, 255, 255, 0.06);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      color: #fff;
-      text-decoration: none;
-      padding: 6px 12px;
-      border-radius: 6px;
-      font-size: 0.8rem;
-      font-weight: 500;
-      transition: all 0.2s ease;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+      white-space: nowrap;
     }
 
-    .btn-return-studio:hover {
-      background: rgba(255, 255, 255, 0.12);
-      border-color: rgba(255, 255, 255, 0.25);
+    .live-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background-color: var(--status-ok);
+    }
+
+    .live-dot.reconnecting {
+      background-color: var(--status-warn);
     }
 
     .logs-standalone-body {
       flex: 1;
       display: flex;
       flex-direction: column;
-      padding: 20px 24px;
-      overflow: hidden;
-      max-width: 1200px;
+      padding: var(--space-4) var(--space-5);
+      min-height: 0;
+      max-width: 1180px;
       width: 100%;
       margin: 0 auto;
     }
@@ -265,240 +172,270 @@
       align-items: center;
       justify-content: space-between;
       flex-wrap: wrap;
-      gap: 12px;
-      margin-bottom: 14px;
-      padding-bottom: 12px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-      flex-shrink: 0;
+      gap: var(--space-3);
+      margin-bottom: var(--space-3);
+      padding-bottom: var(--space-3);
+      border-bottom: 1px solid var(--border-subtle);
     }
 
     .logs-filter-group {
       display: flex;
-      align-items: center;
-      gap: 6px;
       flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .log-filter-chip {
+      height: 28px;
+      padding: 0 11px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-surface);
+      color: var(--text-secondary);
+      font-family: var(--font-sans);
+      font-size: var(--text-xs);
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: color var(--duration-fast) var(--ease-out),
+                  background-color var(--duration-fast) var(--ease-out),
+                  border-color var(--duration-fast) var(--ease-out);
+    }
+
+    .log-filter-chip:hover {
+      color: var(--text-primary);
+      border-color: var(--border-strong);
+    }
+
+    .log-filter-chip.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: var(--accent-border);
     }
 
     .standalone-controls {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: var(--space-2);
+    }
+
+    .logs-counter-badge {
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      color: var(--text-muted);
+      padding-right: var(--space-2);
+    }
+
+    .btn-logs-action {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-default);
+      background: var(--bg-surface);
+      color: var(--text-secondary);
+      font-family: var(--font-sans);
+      font-size: var(--text-xs);
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .btn-logs-action:hover {
+      color: var(--text-primary);
+      border-color: var(--border-strong);
+    }
+
+    .btn-logs-action.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: var(--accent-border);
     }
 
     .logs-feed-container {
       flex: 1;
-      min-height: 0;
-      background: rgba(14, 14, 18, 0.6);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: 12px;
-      padding: 16px;
       overflow-y: auto;
-      scrollbar-width: thin;
-      scrollbar-color: rgba(255, 255, 255, 0.15) transparent;
-      display: flex;
-      flex-direction: column;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: var(--space-3);
+      min-height: 0;
     }
 
     .standalone-logs-list {
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 8px;
     }
 
     .standalone-logs-list .log-entry {
-      background: rgba(18, 18, 22, 0.85);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      border-left: 3px solid #52525b;
-      border-radius: 8px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-left: 3px solid var(--border-strong);
+      border-radius: var(--radius-sm);
       padding: 10px 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      transition: background 0.2s ease;
     }
 
-    .standalone-logs-list .log-entry:hover {
-      background: rgba(24, 24, 28, 0.95);
-      border-color: rgba(255, 255, 255, 0.18);
-    }
-
-    .standalone-logs-list .log-what {
-      font-size: 0.88rem;
-      font-weight: 600;
-      color: #fafafa;
-      line-height: 1.42;
-    }
-
-    .standalone-logs-list .log-how {
-      font-size: 0.78rem;
-      padding: 7px 11px;
-      line-height: 1.48;
-      background: rgba(0, 0, 0, 0.4);
-    }
+    .standalone-logs-list .log-entry.cat-perception { border-left-color: var(--accent); }
+    .standalone-logs-list .log-entry.cat-vla { border-left-color: var(--status-info); }
+    .standalone-logs-list .log-entry.cat-motion { border-left-color: var(--status-ok); }
+    .standalone-logs-list .log-entry.cat-contact { border-left-color: var(--status-warn); }
+    .standalone-logs-list .log-entry.cat-stability { border-left-color: var(--status-danger); }
 
     .standalone-footer {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding-top: 10px;
-      margin-top: 10px;
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 0.68rem;
-      color: #71717a;
-      flex-shrink: 0;
+      padding-top: var(--space-2);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-muted);
+      gap: var(--space-3);
     }
 
-    @media (max-width: 768px) {
+    .theme-select {
+      height: 28px;
+      padding: 0 24px 0 10px;
+      font-family: var(--font-sans);
+      font-size: var(--text-xs);
+      color: var(--text-secondary);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+    }
+
+    .logs-empty-state {
+      padding: 60px 20px;
+      text-align: center;
+      color: var(--text-muted);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+
+    @media (max-width: 860px) {
       .logs-standalone-header {
-        height: 48px;
-        padding: 0 12px;
+        padding: 0 var(--space-3);
       }
 
+      #session-badge,
       .brand-subtitle-badge {
         display: none;
       }
 
       .logs-standalone-body {
-        padding: 12px;
-      }
-
-      .header-actions {
-        gap: 8px;
-      }
-
-      #session-badge {
-        display: none;
-      }
-
-      .logs-toolbar {
-        gap: 8px;
-        margin-bottom: 8px;
-        padding-bottom: 8px;
-      }
-
-      .log-filter-chip {
-        padding: 4px 8px;
-        font-size: 0.68rem;
+        padding: var(--space-3);
       }
 
       .standalone-footer {
         flex-direction: column;
         align-items: flex-start;
-        gap: 4px;
-        font-size: 0.62rem;
+      }
+    }
+
+    @media (max-width: 540px) {
+      .brand-title {
+        display: none;
+      }
+
+      .primary-nav a:first-child,
+      .primary-nav a:nth-child(3) {
+        display: none;
+      }
+
+      .nav-link {
+        padding: 0 7px;
+        font-size: 11px;
+      }
+
+      .live-status-pill {
+        padding: 0 7px;
+        font-size: 10px;
+      }
+
+      .theme-select {
+        max-width: 88px;
+        padding: 0 18px 0 7px;
+        font-size: 11px;
       }
     }
   </style>
 </head>
 
-<body>
-
-  <!-- Minimal Dark-Mode Header -->
+<body class="logs-page">
   <header class="logs-standalone-header">
-    <a href="/studio" class="brand-standalone" title="Return to 3D Studio">
-      <div class="brand-icon">
-        <img src="/logo.png" alt="AERO Logo" class="brand-logo-img"
-          style="width: 100%; height: 100%; object-fit: cover;">
-      </div>
-      <div>
+    <div class="header-left">
+      <a href="/home" class="brand-standalone" title="Return to Product Portal">
+        <img src="/logo.png" alt="AERO Logo">
         <span class="brand-title">AERO</span>
         <span class="brand-subtitle-badge">EXECUTION STREAM</span>
-      </div>
-    </a>
+      </a>
 
-    <div class="header-actions">
       <div class="live-status-pill" id="live-status-pill">
         <span class="live-dot" id="live-dot"></span>
         <span id="live-status-text">CONNECTING</span>
       </div>
 
-      <div class="live-status-pill" id="session-badge" title="Active Private Session ID">
-        <span>Session:</span>
-        <strong id="session-display" style="color: #fff;">--</strong>
+      <div class="live-status-pill" id="session-badge" title="Active Session ID">
+        <span>Session</span>
+        <strong id="session-display">--</strong>
       </div>
+    </div>
 
-      <!-- Light / Dark Monochromatic Theme Toggle Button -->
-      <button class="btn-header" id="btn-toggle-theme" title="Toggle Light / Dark Monochromatic UI (Alt+T)"
-        aria-label="Toggle Light / Dark Monochromatic UI" style="padding: 5px 10px; font-size: 0.74rem;">
-        <svg class="theme-icon-sun" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-          stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="5"></circle>
-          <line x1="12" y1="1" x2="12" y2="3"></line>
-          <line x1="12" y1="21" x2="12" y2="23"></line>
-          <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
-          <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
-          <line x1="1" y1="12" x2="3" y2="12"></line>
-          <line x1="21" y1="12" x2="23" y2="12"></line>
-          <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
-          <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
-        </svg>
-        <svg class="theme-icon-moon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-          stroke-linecap="round" stroke-linejoin="round">
-          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
-        </svg>
-        <span class="btn-theme-label" id="btn-theme-label">Light</span>
-      </button>
+    <div class="header-actions">
+      <nav class="primary-nav" aria-label="Primary experiences">
+        <a href="/home" class="nav-link">Home</a>
+        <a href="/studio" class="nav-link">Studio</a>
+        <a href="/exploded" class="nav-link">Anatomy</a>
+        <a href="/logs" class="nav-link active" aria-current="page">Stream</a>
+      </nav>
 
-      <a href="/studio" class="btn-return-studio" title="Return to 3D Simulation Studio">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-          stroke-linecap="round" stroke-linejoin="round">
-          <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
-          <polyline points="15 3 21 3 21 9"></polyline>
-          <line x1="10" y1="14" x2="21" y2="3"></line>
-        </svg>
-        <span>3D Studio</span>
-      </a>
+      <label class="sr-only" for="theme-select">Color theme</label>
+      <select id="theme-select" class="theme-select" title="Color Appearance (Alt+T)">
+        <option value="graphite">Graphite</option>
+        <option value="midnight">Midnight</option>
+        <option value="light">Light</option>
+        <option value="solar-light">Warm Lab</option>
+      </select>
     </div>
   </header>
 
-  <!-- Main Standalone Logs Body -->
   <main class="logs-standalone-body">
-    <!-- Filter Chips and Stream Controls -->
     <div class="logs-toolbar">
       <div class="logs-filter-group">
-        <button class="log-filter-chip active" data-filter="all">All Events</button>
-        <button class="log-filter-chip" data-filter="perception">Vision</button>
-        <button class="log-filter-chip" data-filter="vla">VLA Reasoner</button>
-        <button class="log-filter-chip" data-filter="motion">Motion</button>
-        <button class="log-filter-chip" data-filter="contact">Contact</button>
-        <button class="log-filter-chip" data-filter="stability">Stability</button>
-        <button class="log-filter-chip" data-filter="system">System</button>
+        <button class="log-filter-chip active" type="button" data-filter="all">All Events</button>
+        <button class="log-filter-chip" type="button" data-filter="perception">Vision</button>
+        <button class="log-filter-chip" type="button" data-filter="vla">VLA Reasoner</button>
+        <button class="log-filter-chip" type="button" data-filter="motion">Motion</button>
+        <button class="log-filter-chip" type="button" data-filter="contact">Contact</button>
+        <button class="log-filter-chip" type="button" data-filter="stability">Stability</button>
+        <button class="log-filter-chip" type="button" data-filter="system">System</button>
       </div>
 
       <div class="standalone-controls">
-        <span class="logs-counter-badge" id="logs-total-count">0 events</span>
-        <button class="btn-logs-action active" id="btn-toggle-autoscroll" title="Toggle Auto-Scroll">
-          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <line x1="12" y1="5" x2="12" y2="19" />
-            <polyline points="19 12 12 19 5 12" />
-          </svg>
-          <span id="autoscroll-label">Scroll: ON</span>
+        <span class="logs-counter-badge tabular" id="logs-total-count">0 events</span>
+        <button class="btn-logs-action active" id="btn-toggle-autoscroll" type="button" title="Toggle auto-scroll">
+          <span id="autoscroll-label">Auto-scroll: On</span>
         </button>
-        <button class="btn-logs-action" id="btn-clear-logs" title="Clear Event Logs">
-          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <polyline points="3 6 5 6 21 6" />
-            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-          </svg>
-          <span>Clear Buffer</span>
+        <button class="btn-logs-action" id="btn-clear-logs" type="button" title="Clear event log buffer">
+          <span>Clear</span>
         </button>
       </div>
     </div>
 
-    <!-- Scrollable Feed Container -->
     <div class="logs-feed-container" id="logs-stream-container">
-      <div class="standalone-logs-list" id="logs-list">
-        <!-- Dynamically rendered logs -->
-      </div>
+      <div class="standalone-logs-list" id="logs-list"></div>
     </div>
 
-    <!-- Status Footer -->
     <div class="standalone-footer">
-      <span>Real-time Kinematic &amp; Multimodal Audit · Synchronized with 3D Physics Core</span>
-      <span id="last-event-timestamp">Waiting for incoming telemetry...</span>
+      <span>Kinematic &amp; Multimodal Audit Stream · SO-100 Workcell</span>
+      <span class="tabular" id="last-event-timestamp">Waiting for incoming telemetry...</span>
     </div>
   </main>
 
-  <!-- Script for standalone real-time log ingestion and filtering -->
   <script>
     (function () {
       const urlParams = new URLSearchParams(window.location.search);
@@ -541,9 +478,8 @@
 
         if (filtered.length === 0) {
           logsList.innerHTML = `
-            <div class="logs-empty-state" style="padding: 60px 20px; text-align: center; color: #71717a;">
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="margin-bottom: 8px;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-              <div>No log entries recorded for filter: <strong>${activeFilter.toUpperCase()}</strong></div>
+            <div class="logs-empty-state">
+              <div>No log entries recorded for filter: <strong>${escapeHtml(activeFilter.toUpperCase())}</strong></div>
             </div>
           `;
           return;
@@ -561,16 +497,16 @@
           else if (cat === 'stability') badgeClass = 'badge-stability';
 
           return `
-            <div class="log-entry cat-${cat}" data-id="${log.id}">
+            <div class="log-entry cat-${escapeHtml(cat)}" data-id="${escapeHtml(log.id)}">
               <div class="log-entry-header">
-                <span class="log-time">${log.timestamp || ''}</span>
-                <span class="log-badge ${badgeClass}">${badge}</span>
+                <span class="log-time tabular">${escapeHtml(log.timestamp || '')}</span>
+                <span class="log-badge ${badgeClass}">${escapeHtml(badge)}</span>
               </div>
               <div class="log-what">
-                <span class="log-what-tag">WHAT:</span> ${escapeHtml(log.what || '')}
+                <span class="log-what-tag">WHAT</span> ${escapeHtml(log.what || '')}
               </div>
               <div class="log-how">
-                <span class="log-how-tag">HOW:</span> ${escapeHtml(log.how || '')}
+                <span class="log-how-tag">HOW</span> ${escapeHtml(log.how || '')}
               </div>
             </div>
           `;
@@ -613,7 +549,6 @@
         }
       }
 
-      // Filter chips
       document.querySelectorAll('.log-filter-chip').forEach(chip => {
         chip.addEventListener('click', () => {
           document.querySelectorAll('.log-filter-chip').forEach(c => c.classList.remove('active'));
@@ -623,17 +558,15 @@
         });
       });
 
-      // Auto-scroll toggle
       autoscrollBtn?.addEventListener('click', () => {
         autoScroll = !autoScroll;
         autoscrollBtn.classList.toggle('active', autoScroll);
-        autoscrollLabel.innerText = autoScroll ? 'Scroll: ON' : 'Scroll: OFF';
+        autoscrollLabel.innerText = autoScroll ? 'Auto-scroll: On' : 'Auto-scroll: Off';
         if (autoScroll && container) {
           container.scrollTop = container.scrollHeight;
         }
       });
 
-      // Clear logs button
       clearBtn?.addEventListener('click', async () => {
         try {
           await fetch(`/api/logs/clear?session_id=${encodeURIComponent(sessionId)}`, { method: 'POST' });
@@ -645,109 +578,81 @@
         }
       });
 
-      // Fetch initial logs
       fetch(`/api/logs?session_id=${encodeURIComponent(sessionId)}`)
         .then(r => r.json())
         .then(data => {
-          if (data && data.logs) {
-            updateLogs(data.logs);
-          }
+          if (data && data.logs) updateLogs(data.logs);
         })
         .catch(console.error);
 
-      // WebSocket connection
-      let ws = null;
       function connectWS() {
         const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
         const wsUrl = `${proto}//${window.location.host}/ws?session_id=${encodeURIComponent(sessionId)}`;
-        ws = new WebSocket(wsUrl);
+        const ws = new WebSocket(wsUrl);
 
         ws.onopen = () => {
-          statusText.innerText = 'STREAMING LIVE';
-          statusDot.style.backgroundColor = '#10b981';
-          statusDot.style.boxShadow = '0 0 8px #10b981';
+          statusText.innerText = 'STREAMING';
+          statusDot.classList.remove('reconnecting');
         };
 
         ws.onmessage = (evt) => {
           try {
             const data = JSON.parse(evt.data);
             if (data.type === 'session_suspended' || data.is_suspended) {
-              statusText.innerText = 'SUSPENDED (25 MIN)';
-              statusDot.style.backgroundColor = '#f59e0b';
-              statusDot.style.boxShadow = 'none';
+              statusText.innerText = 'SUSPENDED';
+              statusDot.classList.add('reconnecting');
             }
-            if (data.logs) {
-              updateLogs(data.logs);
-            }
-          } catch (_) { }
+            if (data.logs) updateLogs(data.logs);
+          } catch (_) {}
         };
 
         ws.onclose = () => {
           statusText.innerText = 'RECONNECTING';
-          statusDot.style.backgroundColor = '#f59e0b';
-          statusDot.style.boxShadow = '0 0 8px #f59e0b';
+          statusDot.classList.add('reconnecting');
           setTimeout(connectWS, 2000);
         };
 
-        ws.onerror = () => {
-          ws.close();
-        };
+        ws.onerror = () => ws.close();
       }
 
       connectWS();
 
-      // Theme Manager (Light / Dark Monochromatic UI)
-      const btnToggleTheme = document.getElementById('btn-toggle-theme');
-      const btnThemeLabel = document.getElementById('btn-theme-label');
+      // Unified 4-Theme Manager
+      const themeSelect = document.getElementById('theme-select');
+      const THEMES = ['graphite', 'midnight', 'light', 'solar-light'];
 
       function applyTheme(theme, save = true) {
-        const isLight = theme === 'light';
-        const themeName = isLight ? 'light' : 'dark';
-        document.documentElement.setAttribute('data-theme', themeName);
-        if (btnThemeLabel) {
-          btnThemeLabel.textContent = isLight ? 'Dark' : 'Light';
-        }
-        if (btnToggleTheme) {
-          btnToggleTheme.setAttribute(
-            'title',
-            isLight ? 'Switch to Dark Noir Monochromatic UI (Alt+T)' : 'Switch to Light Monochromatic UI (Alt+T)'
-          );
-        }
+        const next = THEMES.includes(theme) ? theme : 'graphite';
+        const root = document.documentElement;
+        root.classList.add('theme-switching');
+        root.setAttribute('data-theme', next);
+        void root.offsetHeight;
+        setTimeout(() => root.classList.remove('theme-switching'), 60);
+        if (themeSelect) themeSelect.value = next;
         if (save) {
-          try {
-            localStorage.setItem('AERO_THEME', themeName);
-          } catch (e) { }
+          try { localStorage.setItem('AERO_THEME', next); } catch (e) {}
         }
       }
 
-      const initialTheme = document.documentElement.getAttribute('data-theme') || localStorage.getItem('AERO_THEME') || 'dark';
-      applyTheme(initialTheme, false);
+      applyTheme(document.documentElement.getAttribute('data-theme') || 'graphite', false);
 
-      btnToggleTheme?.addEventListener('click', () => {
-        const active = document.documentElement.getAttribute('data-theme') || 'dark';
-        const next = active === 'light' ? 'dark' : 'light';
-        applyTheme(next, true);
-      });
+      themeSelect?.addEventListener('change', (e) => applyTheme(e.target.value, true));
 
       document.addEventListener('keydown', (e) => {
         if (e.altKey && (e.key === 't' || e.key === 'T')) {
           e.preventDefault();
-          const active = document.documentElement.getAttribute('data-theme') || 'dark';
-          const next = active === 'light' ? 'dark' : 'light';
+          const cur = document.documentElement.getAttribute('data-theme') || 'graphite';
+          const next = THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length];
           applyTheme(next, true);
         }
       });
 
-      // Poll periodically as fallback
       setInterval(() => {
         fetch(`/api/logs?session_id=${encodeURIComponent(sessionId)}`)
           .then(r => r.json())
-          .then(data => {
-            if (data && data.logs) updateLogs(data.logs);
-          })
-          .catch(() => { });
+          .then(data => { if (data && data.logs) updateLogs(data.logs); })
+          .catch(() => {});
       }, 1500);
-
     })();
   </script>
 </body>

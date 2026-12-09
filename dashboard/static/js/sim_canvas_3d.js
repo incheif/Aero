@@ -99,10 +99,10 @@ class SimCanvas3D {
     const width = container.clientWidth || window.innerWidth || 960;
     const height = container.clientHeight || window.innerHeight || 540;
 
-    // 1. Three.js Scene & Fog (Pure Obsidian)
+    // 1. Three.js Scene & Fog (Precision Graphite)
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x09090b);
-    this.scene.fog = new THREE.Fog(0x09090b, 8, 22);
+    this.scene.background = new THREE.Color(0x0c0d10);
+    this.scene.fog = new THREE.Fog(0x0c0d10, 8, 22);
 
     // 2. Camera & Controls (40 deg FOV for well-proportioned framing)
     this.camera = new THREE.PerspectiveCamera(40, width / height, 0.04, 25);
@@ -294,57 +294,57 @@ class SimCanvas3D {
 
   setTheme(themeName) {
     this.currentTheme = themeName || 'graphite';
-    let bgColor = 0x0e1117;
-    let floorColor = 0x090c12;
-    let tableColor = 0x161b24;
-    let trimColor = 0x222b38;
-    let grid1 = 0x384454;
-    let grid2 = 0x161b22;
+    let bgColor = 0x0c0d10;
+    let floorColor = 0x08090c;
+    let tableColor = 0x161920;
+    let trimColor = 0x222630;
+    let grid1 = 0x353c4a;
+    let grid2 = 0x161920;
     let ambIntensity = 0.45;
     let hemiSky = 0xcfd8dc;
-    let hemiGround = 0x161b22;
+    let hemiGround = 0x161920;
     let hemiIntensity = 0.75;
 
     if (themeName === 'graphite' || themeName === 'monochrome' || themeName === 'cyberpunk') {
-      bgColor = 0x0e1117;
-      floorColor = 0x090c12;
-      tableColor = 0x161b24;
-      trimColor = 0x222b38;
-      grid1 = 0x384454;
-      grid2 = 0x161b22;
+      bgColor = 0x0c0d10;
+      floorColor = 0x08090c;
+      tableColor = 0x161920;
+      trimColor = 0x222630;
+      grid1 = 0x353c4a;
+      grid2 = 0x161920;
       ambIntensity = 0.45;
       hemiSky = 0xcfd8dc;
-      hemiGround = 0x161b22;
+      hemiGround = 0x161920;
       hemiIntensity = 0.75;
     } else if (themeName === 'midnight' || themeName === 'high-contrast') {
-      bgColor = 0x080c14;
-      floorColor = 0x05080e;
-      tableColor = 0x0f172a;
-      trimColor = 0x1e293b;
-      grid1 = 0x1e3a5f;
-      grid2 = 0x0f172a;
+      bgColor = 0x080d18;
+      floorColor = 0x050912;
+      tableColor = 0x0f182a;
+      trimColor = 0x1d2d48;
+      grid1 = 0x264470;
+      grid2 = 0x0f182a;
       ambIntensity = 0.45;
       hemiSky = 0x93c5fd;
-      hemiGround = 0x0f172a;
+      hemiGround = 0x0f182a;
       hemiIntensity = 0.75;
     } else if (themeName === 'light') {
-      bgColor = 0xf1f5f9;
-      floorColor = 0xe2e8f0;
-      tableColor = 0xffffff;
-      trimColor = 0xcbd5e1;
-      grid1 = 0x94a3b8;
-      grid2 = 0xe2e8f0;
+      bgColor = 0xeef1f5;
+      floorColor = 0xe2e6ee;
+      tableColor = 0xfafbfd;
+      trimColor = 0xcfd6e2;
+      grid1 = 0x9aa4b5;
+      grid2 = 0xdce1ea;
       ambIntensity = 0.65;
       hemiSky = 0xffffff;
       hemiGround = 0xcbd5e1;
       hemiIntensity = 0.85;
     } else if (themeName === 'solar-light' || themeName === 'solar-amber') {
-      bgColor = 0xfaf8f5;
-      floorColor = 0xf5f0e8;
-      tableColor = 0xffffff;
-      trimColor = 0xd97706;
-      grid1 = 0xd97706;
-      grid2 = 0xe5dccd;
+      bgColor = 0xf5f2eb;
+      floorColor = 0xe8e2d5;
+      tableColor = 0xfefcf8;
+      trimColor = 0xd5c9b3;
+      grid1 = 0xb89660;
+      grid2 = 0xe3dac8;
       ambIntensity = 0.65;
       hemiSky = 0xfffbeb;
       hemiGround = 0xebd9c6;

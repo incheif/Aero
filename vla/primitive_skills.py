@@ -48,6 +48,10 @@ class PrimitiveSkillExecutor:
         cur_tcp = snap["tcp"]["position"]
         hover_y = SAFE_HOVER_Y
 
+        pick_pitches = [-1.25, -1.0, -0.80, -1.45]
+        transit_pitches = [-0.80, -1.0, -0.60, -0.35, -0.12]
+        place_pitches = [-1.0, -0.80, -1.25, -1.35, -0.60, -0.12]
+
         # If arm is currently below hover altitude, ascend vertically first to clear tabletop blocks
         prefix_steps = []
         if cur_tcp[1] < (hover_y - 0.025):
@@ -57,7 +61,8 @@ class PrimitiveSkillExecutor:
                 "target": [cur_tcp[0], hover_y, cur_tcp[2]],
                 "gripper": cur_grip,
                 "desc": "Ascend to safe hover altitude",
-                "dwell": 6,
+                "dwell_ticks": 6,
+                "candidate_pitches": pick_pitches,
             })
 
         if skill in ("DEPOSIT", "PICK_AND_PLACE"):
@@ -79,14 +84,14 @@ class PrimitiveSkillExecutor:
             place_y = 0.772 + layer * CUBE_SIZE
 
             plan = prefix_steps + [
-                {"action": "MOVE", "target": [bx, hover_y, bz], "gripper": 0.0, "desc": f"Hover above {block_id}", "dwell": 6},
-                {"action": "APPROACH", "target": [bx, pick_y, bz], "gripper": 0.0, "desc": f"Descend to {block_id}", "dwell": 8},
-                {"action": "GRASP", "target": [bx, pick_y, bz], "gripper": 1.0, "desc": f"Grasp {block_id}", "dwell": 25},
-                {"action": "LIFT", "target": [bx, hover_y, bz], "gripper": 1.0, "desc": f"Compliant lift {block_id}", "dwell": 6},
-                {"action": "TRANSIT", "target": [tx, hover_y, tz], "gripper": 1.0, "desc": f"Transit {block_id} to slot", "dwell": 8},
-                {"action": "PLACE", "target": [tx, place_y, tz], "gripper": 1.0, "desc": f"Place {block_id} at slot", "dwell": 12},
-                {"action": "RELEASE", "target": [tx, place_y, tz], "gripper": 0.0, "desc": f"Release {block_id}", "dwell": 20},
-                {"action": "RETRACT", "target": [tx, hover_y, tz], "gripper": 0.0, "desc": f"Retract to safe hover", "dwell": 8},
+                {"action": "MOVE", "target": [bx, hover_y, bz], "gripper": 0.0, "desc": f"Hover above {block_id}", "dwell_ticks": 6, "candidate_pitches": pick_pitches, "prefer_step_pitch": True},
+                {"action": "APPROACH", "target": [bx, pick_y, bz], "gripper": 0.0, "desc": f"Descend to {block_id}", "dwell_ticks": 8, "candidate_pitches": pick_pitches, "prefer_step_pitch": True},
+                {"action": "GRASP", "target": [bx, pick_y, bz], "gripper": 1.0, "desc": f"Grasp {block_id}", "dwell_ticks": 25, "candidate_pitches": pick_pitches, "prefer_step_pitch": True},
+                {"action": "LIFT", "target": [bx, hover_y, bz], "gripper": 1.0, "desc": f"Compliant lift {block_id}", "dwell_ticks": 6, "candidate_pitches": transit_pitches},
+                {"action": "TRANSIT", "target": [tx, hover_y, tz], "gripper": 1.0, "desc": f"Transit {block_id} to slot", "dwell_ticks": 8, "candidate_pitches": transit_pitches},
+                {"action": "PLACE", "target": [tx, place_y, tz], "gripper": 1.0, "desc": f"Place {block_id} at slot", "dwell_ticks": 12, "candidate_pitches": place_pitches, "prefer_step_pitch": True},
+                {"action": "RELEASE", "target": [tx, place_y, tz], "gripper": 0.0, "desc": f"Release {block_id}", "dwell_ticks": 20, "candidate_pitches": place_pitches, "prefer_step_pitch": True},
+                {"action": "RETRACT", "target": [tx, hover_y, tz], "gripper": 0.0, "desc": f"Retract to safe hover", "dwell_ticks": 8, "candidate_pitches": transit_pitches},
             ]
 
         elif skill == "CLEAR_OBSTACLE":
@@ -107,9 +112,9 @@ class PrimitiveSkillExecutor:
             bx, by, bz = block_entry["position"]
             pick_y = by + 0.0245
             plan = [
-                {"action": "MOVE", "target": [bx, SAFE_HOVER_Y, bz], "gripper": 0.0, "desc": f"Hover above {block_id}", "dwell": 6},
-                {"action": "APPROACH", "target": [bx, pick_y, bz], "gripper": 0.0, "desc": f"Descend to {block_id}", "dwell": 8},
-                {"action": "GRASP", "target": [bx, pick_y, bz], "gripper": 1.0, "desc": f"Grasp {block_id}", "dwell": 25},
+                {"action": "MOVE", "target": [bx, SAFE_HOVER_Y, bz], "gripper": 0.0, "desc": f"Hover above {block_id}", "dwell_ticks": 6, "candidate_pitches": pick_pitches},
+                {"action": "APPROACH", "target": [bx, pick_y, bz], "gripper": 0.0, "desc": f"Descend to {block_id}", "dwell_ticks": 8, "candidate_pitches": pick_pitches},
+                {"action": "GRASP", "target": [bx, pick_y, bz], "gripper": 1.0, "desc": f"Grasp {block_id}", "dwell_ticks": 25, "candidate_pitches": pick_pitches},
             ]
 
         elif skill == "COMPLIANT_LIFT":

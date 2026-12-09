@@ -350,22 +350,22 @@ VLA_Z_MAX: float = 0.50
 def generate_random_block_spawns(seed: Optional[int] = None) -> List[Dict[str, Any]]:
     """
     Generates collision-free, reach-validated tabletop spawn coordinates for all 6 blocks.
-    - Ensures each block is within 5-DOF arm reach envelope (0.42m - 0.68m from arm mount).
-    - Guarantees >= 0.078m clearance between all cubes to prevent overlap and collisions.
-    - Preserves >= 0.100m clearance from the target stacking zones.
+    - Ensures each block is within 5-DOF arm reach envelope (0.46m - 0.68m from arm mount).
+    - Guarantees >= 0.102m clearance between all cubes so open jaws (125mm span) clear neighbors cleanly.
+    - Preserves >= 0.105m clearance from the target stacking zones.
     """
     rng = random.Random(seed)
     arm_mount = (ARM_MOUNT[0], ARM_MOUNT[2])  # X, Z coordinates on table plane (-0.28, 0.0)
     stack_pad = (STACK_ORIGIN[0], STACK_ORIGIN[2])
-    min_dist = 0.078
+    min_dist = 0.102
 
     positions = []
     attempts = 0
     max_attempts = 1500
     while len(positions) < len(BLOCK_SPAWNS) and attempts < max_attempts:
         attempts += 1
-        x = rng.uniform(0.20, 0.36)
-        z = rng.uniform(-0.28, 0.28)
+        x = rng.uniform(0.18, 0.37)
+        z = rng.uniform(-0.30, 0.30)
 
         # Check arm reach bounds
         arm_d = math.hypot(x - arm_mount[0], z - arm_mount[1])
@@ -373,7 +373,7 @@ def generate_random_block_spawns(seed: Optional[int] = None) -> List[Dict[str, A
             continue
 
         # Clearance from stack pad
-        if math.hypot(x - stack_pad[0], z - stack_pad[1]) < 0.10:
+        if math.hypot(x - stack_pad[0], z - stack_pad[1]) < 0.105:
             continue
 
         # Clearance from other blocks

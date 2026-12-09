@@ -3,8 +3,8 @@
 
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>AERO | Agentic Execution for Robotic Operations</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>AERO Studio — Autonomous Robotics Workstation</title>
   <link rel="icon" type="image/png" href="/logo.png">
   <link rel="apple-touch-icon" href="/logo.png">
   <script>
@@ -16,82 +16,68 @@
       } catch (e) { }
     })();
   </script>
-  <link rel="stylesheet" href="/css/style.css?v=22.0">
+  <link rel="stylesheet" href="/css/tokens.css?v=27.0">
+  <link rel="stylesheet" href="/css/style.css?v=27.0">
 </head>
 
 <body>
   <div id="app-layout">
-    <!-- Minimal Header -->
-    <header>
-      <div class="brand-section">
-        <a href="/" style="text-decoration: none; display: flex; align-items: center; gap: 10px; color: inherit;">
-          <div class="brand-icon">
-            <img src="/logo.png" alt="AERO Logo" class="brand-logo-img">
-          </div>
-          <div>
-            <span class="brand-title" title="Agentic Execution for Robotic Operations">AERO</span>
-          </div>
+    <!-- Top Application Shell Header -->
+    <header class="studio-header">
+      <div class="header-left">
+        <a href="/" class="brand-link" title="AERO Product Portal">
+          <span class="brand-icon">
+            <img src="/logo.png" alt="AERO" width="24" height="24" class="brand-logo-img">
+          </span>
+          <span class="brand-title">AERO</span>
         </a>
+
+        <nav class="header-nav" aria-label="Workspace navigation">
+          <a href="/" class="header-nav-link" id="btn-home-link">Home</a>
+          <a href="/studio" class="header-nav-link active" aria-current="page">Studio</a>
+          <a href="/exploded" class="header-nav-link" id="btn-exploded-link">Anatomy</a>
+        </nav>
       </div>
 
-      <div class="header-status-group">
-        <!-- Back to Home Link -->
-        <a href="/" class="btn-header" id="btn-home-link" title="Return to Home Portal"
-          style="text-decoration: none; display: inline-flex; align-items: center; gap: 6px;">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-            stroke-linecap="round" stroke-linejoin="round">
-            <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
-            <polyline points="9 22 9 12 15 12 15 22"></polyline>
-          </svg>
-          <span class="btn-home-label">Home</span>
-        </a>
-
-        <!-- Exploded View / Internal Anatomy Link -->
-        <a href="/exploded" class="btn-header" id="btn-exploded-link" title="Explore Internal Motors, Gearbox & Wiring Harness"
-          style="text-decoration: none; display: inline-flex; align-items: center; gap: 6px;">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-            stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="10"></circle>
-            <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"></path>
-            <path d="M2 12h20"></path>
-          </svg>
-          <span class="btn-exploded-label">Internal Anatomy</span>
-        </a>
-
-        <!-- Private Session Pill -->
-        <div class="session-pill" id="header-session-pill"
-          title="Private Isolated Workcell: Actions in this browser tab do not interfere with other visitors.">
-          <span class="session-dot"></span>
-          <span id="header-session-id">Session</span>
+      <div class="header-right">
+        <div class="header-status-chip" id="header-conn-status" title="WebSocket telemetry link">
+          <span class="status-dot" id="status-dot"></span>
+          <span class="tabular" id="status-text">Connecting…</span>
         </div>
 
-        <!-- Gemini VLA Settings / API Key Button -->
-        <button class="btn-header" id="open-settings-btn" title="Configure Google Gemini API Key &amp; Model (Alt+K)"
-          aria-label="Configure Gemini API Key">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-            stroke-linecap="round" stroke-linejoin="round">
+        <div class="session-pill" id="header-session-pill"
+          title="Isolated workcell session: actions in this tab are private">
+          <span class="session-dot"></span>
+          <span class="tabular" id="header-session-id">Session</span>
+        </div>
+
+        <div class="header-divider" aria-hidden="true"></div>
+
+        <button type="button" class="btn-header" id="open-settings-btn"
+          title="Configure Google Gemini API Key &amp; Model (Alt+K)" aria-label="Configure Gemini API Key">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21 2l-2 2m-1-1l-3 3m2-2l-2 2m-7 1a7 7 0 1 0 7 7c0-1.07-.26-2.09-.72-3l3.72-3.72-2-2-1.28 1.28-2-2L14 7.28z"></path>
           </svg>
           <span class="btn-settings-label" id="btn-settings-label">Gemini Key</span>
-          <span class="key-status-dot" id="header-key-status-dot" title="Key Status: Not configured (using deterministic fallback)"></span>
+          <span class="key-status-dot" id="header-key-status-dot"
+            title="Key Status: Not configured (deterministic fallback active)"></span>
         </button>
 
-        <!-- Workspace & Appearance Settings Button -->
-        <button class="btn-header" id="btn-workspace-settings" title="Themes &amp; Viewport Appearance (Alt+W)"
-          aria-label="Studio Themes and Appearance">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-            stroke-linecap="round" stroke-linejoin="round">
+        <button type="button" class="btn-header" id="btn-workspace-settings"
+          title="Themes &amp; Viewport Overlays (Alt+W)" aria-label="Appearance and Viewport Settings">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="3"></circle>
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
           </svg>
           <span class="btn-workspace-label" id="btn-workspace-label">Themes</span>
         </button>
 
-        <!-- Light / Dark Monochromatic Theme Toggle Button -->
-        <button class="btn-header" id="btn-toggle-theme" title="Toggle Light / Dark Monochromatic UI (Alt+T)"
-          aria-label="Toggle Light / Dark Monochromatic UI">
+        <button type="button" class="btn-header btn-icon-only" id="btn-toggle-theme"
+          title="Toggle Light / Dark Theme (Alt+T)" aria-label="Toggle Light / Dark Theme">
           <svg class="theme-icon-sun" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-            stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="5"></circle>
             <line x1="12" y1="1" x2="12" y2="3"></line>
             <line x1="12" y1="21" x2="12" y2="23"></line>
@@ -103,17 +89,16 @@
             <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
           </svg>
           <svg class="theme-icon-moon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-            stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
           </svg>
           <span class="btn-theme-label" id="btn-theme-label">Light</span>
         </button>
 
-        <!-- Sidebar / Telemetry Toggle Button (Adapts on Laptop/Mobile) -->
-        <button class="btn-header btn-toggle-panel" id="btn-toggle-sidebar" title="Toggle Telemetry & Logs Panel"
-          aria-label="Toggle Telemetry Panel">
+        <button type="button" class="btn-header btn-toggle-panel active" id="btn-toggle-sidebar"
+          title="Toggle Telemetry Panel" aria-label="Toggle Telemetry Panel">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-            stroke-linecap="round" stroke-linejoin="round">
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
             <line x1="15" y1="3" x2="15" y2="21"></line>
           </svg>
@@ -122,82 +107,76 @@
       </div>
     </header>
 
-    <!-- Main Center Stage (Framed 3D Viewport & Live Telemetry) -->
+    <!-- Primary Simulation Stage -->
     <main id="main-stage">
-      <!-- Framed 3D Simulation Viewport Card (Fills Available Stage Space) -->
+      <!-- Three.js 3D Viewport -->
       <div id="viewport-container" class="viewport-fill">
-        <canvas id="canvas-3d"></canvas>
+        <canvas id="canvas-3d" aria-label="3D Robot Workcell Simulation Viewport"></canvas>
         <div id="split-screen-grid" class="split-1" aria-label="Multi-view camera layout">
           <div class="split-pane" data-screen="studio"></div>
         </div>
 
-        <!-- Top Viewport HUD: Camera & Overlay Controls + Multi-Screen Manager -->
+        <!-- Grouped Top Viewport Controls -->
         <div class="viewport-top-hud">
-          <!-- Minimal Camera & Zoom Controls Pill -->
-          <div class="viewport-floating-bar">
-            <button class="cam-btn active" data-view="orbit" id="cam-orbit" title="Orbit Camera">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <circle cx="12" cy="12" r="9"></circle>
-                <path d="M12 3a9 9 0 0 1 9 9M3 12a9 9 0 0 1 9-9"></path>
-              </svg>
-              <span>Orbit</span>
-            </button>
-            <button class="cam-btn" data-view="play" id="cam-play" title="Playground Focused View">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <rect x="2" y="2" width="20" height="20" rx="3"></rect>
-                <polygon points="10 8 16 12 10 16 10 8"></polygon>
-              </svg>
-              <span>Play</span>
-            </button>
-            <button class="cam-btn" data-view="top" id="cam-top" title="Top-Down View (128x128 Sensor)">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <rect x="3" y="3" width="18" height="18" rx="2"></rect>
-                <circle cx="12" cy="12" r="3"></circle>
-              </svg>
-              <span>Top</span>
-            </button>
-            <div style="width: 1px; height: 14px; background: rgba(255, 255, 255, 0.2); margin: 0 2px;"></div>
-            <button class="cam-btn active" id="btn-toggle-frustum" title="Toggle 3D Sensor Frustums & Vision Cones">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <polygon points="12 2 2 22 22 22"></polygon>
-              </svg>
-              <span>Sensor FOV</span>
-            </button>
-            <button class="cam-btn active" id="btn-toggle-perception-3d"
-              title="Toggle 3D Estimated Perception Bounding Boxes">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path>
-                <circle cx="12" cy="12" r="3"></circle>
-              </svg>
-              <span>Est. 3D Boxes</span>
-            </button>
+          <div class="viewport-controls-cluster">
+            <div class="segmented-bar" role="group" aria-label="Camera perspective">
+              <button type="button" class="cam-btn active" data-view="orbit" id="cam-orbit" title="Orbit Perspective">
+                <span>Orbit</span>
+              </button>
+              <button type="button" class="cam-btn" data-view="play" id="cam-play" title="Workcell Focus View">
+                <span>Workcell</span>
+              </button>
+              <button type="button" class="cam-btn" data-view="top" id="cam-top" title="Top-Down Sensor Axis">
+                <span>Top</span>
+              </button>
+              <button type="button" class="cam-btn cam-btn-icon" id="btn-cam-reset" title="Reset Camera Framing" aria-label="Reset camera framing">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+                  <path d="M3 3v5h5"></path>
+                </svg>
+              </button>
+            </div>
+
+            <div class="segmented-bar" role="group" aria-label="3D spatial overlays">
+              <button type="button" class="cam-btn" id="btn-toggle-frustum" title="Toggle Camera Sensor Frustum">
+                <span>FOV</span>
+              </button>
+              <button type="button" class="cam-btn" id="btn-toggle-perception-3d"
+                title="Toggle 3D Estimated Perception Bounding Boxes">
+                <span>3D Boxes</span>
+              </button>
+              <button type="button" class="cam-btn active" id="toggle-trails" title="Toggle TCP Trajectory Trail">
+                <span>Trails</span>
+              </button>
+            </div>
           </div>
 
-          <!-- Big-Screen Multi-View Feed Manager -->
-          <div class="screen-manager-bar" id="screen-manager-bar" title="Select feeds to display on the main screen">
-            <button class="screen-btn active" data-screen="studio" id="btn-screen-studio"
-              title="Toggle Main 3D Studio Viewport">Studio</button>
-            <button class="screen-btn" data-screen="rgb" id="btn-screen-rgb"
-              title="Toggle Overhead RGB Camera on Main Screen">Overhead</button>
-            <button class="screen-btn" data-screen="wrist" id="btn-screen-wrist"
-              title="Toggle Eye-in-Hand Wrist Camera on Main Screen">Wrist</button>
-            <button class="screen-btn" data-screen="depth" id="btn-screen-depth"
-              title="Toggle Metric Depth Map on Main Screen">Depth</button>
-            <span class="screen-layout-badge" id="screen-layout-badge">1 VIEW</span>
+          <!-- Multi-Camera Viewport Layout Switcher -->
+          <div class="screen-manager-bar" id="screen-manager-bar" role="group" aria-label="Multi-view camera feeds">
+            <button type="button" class="screen-btn active" data-screen="studio" id="btn-screen-studio"
+              title="Toggle Main 3D Viewport">Studio</button>
+            <button type="button" class="screen-btn" data-screen="rgb" id="btn-screen-rgb"
+              title="Toggle Overhead RGB Camera Split">Overhead</button>
+            <button type="button" class="screen-btn" data-screen="wrist" id="btn-screen-wrist"
+              title="Toggle Eye-in-Hand Wrist Camera Split">Wrist</button>
+            <button type="button" class="screen-btn" data-screen="depth" id="btn-screen-depth"
+              title="Toggle Metric Depth Map Split">Depth</button>
+            <span class="screen-layout-badge tabular" id="screen-layout-badge">1 VIEW</span>
           </div>
         </div>
 
-        <!-- Live Sensor Camera & Map Feed (Bottom Left HUD - Closed by default) -->
-        <div id="camera-hud-pip" class="camera-hud-pip minimized" title="Sensor Feed (Click to expand/collapse)">
+        <!-- Cohesive Sensing System Monitor (Bottom-Left HUD, Collapsed by default) -->
+        <div id="camera-hud-pip" class="camera-hud-pip minimized" title="Sensor Feed (Click to expand)">
           <div class="hud-pip-header">
             <div class="hud-pip-title">
               <span class="hud-pip-dot"></span>
-              <span>FEED</span>
+              <span>Sensor Monitor</span>
             </div>
-            <div style="display: flex; align-items: center; gap: 6px;">
-              <span class="hud-pip-badge" id="hud-pip-status">PERCEPTION</span>
-              <button class="btn-pip-toggle" id="btn-pip-toggle" title="Expand/Collapse Feed" aria-label="Toggle Feed">
-                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+            <div class="hud-pip-header-right">
+              <span class="hud-pip-badge tabular" id="hud-pip-status">ACTIVE</span>
+              <button type="button" class="btn-pip-toggle" id="btn-pip-toggle" title="Expand or collapse sensor monitor"
+                aria-label="Toggle sensor monitor">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
                   <polyline points="15 3 21 3 21 9"></polyline>
                   <polyline points="9 21 3 21 3 15"></polyline>
                   <line x1="21" y1="3" x2="14" y2="10"></line>
@@ -206,158 +185,133 @@
               </button>
             </div>
           </div>
+
           <div class="hud-pip-body" id="hud-pip-body">
-            <!-- Sensor Stream Selector Bar -->
-            <div class="hud-stream-switcher">
-              <button class="hud-feed-btn active" id="btn-feed-rgb" title="Overhead RGB Camera Feed">OVERHEAD</button>
-              <button class="hud-feed-btn" id="btn-feed-wrist" title="Eye-in-Hand Wrist Camera Feed">WRIST</button>
-              <button class="hud-feed-btn" id="btn-feed-depth" title="Synthetic Depth Map">DEPTH</button>
-              <button class="hud-feed-btn" id="btn-feed-map" title="Frontier Navigation Map">MAP</button>
+            <div class="hud-stream-switcher" role="tablist" aria-label="Sensor stream source">
+              <button type="button" class="hud-feed-btn active" id="btn-feed-rgb" title="Overhead RGB Camera">RGB</button>
+              <button type="button" class="hud-feed-btn" id="btn-feed-wrist" title="Eye-in-Hand Wrist Camera">Wrist</button>
+              <button type="button" class="hud-feed-btn" id="btn-feed-depth" title="Metric Depth Map">Depth</button>
+              <button type="button" class="hud-feed-btn" id="btn-feed-map" title="Occupancy Map">Map</button>
             </div>
             <div class="hud-pip-viewport">
               <canvas id="vla-pip-canvas" width="160" height="160"></canvas>
-              <img id="vla-pip-img" src="/api/vla/map_image" alt="Sensor Feed" width="128" height="128"
+              <img id="vla-pip-img" src="/api/vla/map_image" alt="Occupancy Map Feed" width="128" height="128"
                 style="display: none;" />
-              <div class="hud-overlay-grid"></div>
-              <div class="hud-crosshair-center"></div>
-              <div class="hud-sensor-tag" id="hud-sensor-type-tag">OVERHEAD RGB</div>
+              <div class="hud-overlay-grid" aria-hidden="true"></div>
+              <div class="hud-crosshair-center" aria-hidden="true"></div>
+              <div class="hud-sensor-tag tabular" id="hud-sensor-type-tag">OVERHEAD RGB</div>
             </div>
             <div class="hud-pip-footer">
-              <span class="hud-pip-stat" id="hud-target-label">TARGET: TRACKING</span>
-              <span class="hud-pip-metric" id="hud-cam-res">128×128 SENSOR</span>
+              <span class="hud-pip-stat tabular" id="hud-target-label">TARGET: TRACKING</span>
+              <span class="hud-pip-metric tabular" id="hud-cam-res">128×128</span>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- Live Workcell & Kinematics Quick Dock -->
-      <div id="workcell-dock">
-        <div class="dock-metric-pill">
-          <span class="dock-label">TCP POSE</span>
-          <span class="dock-val" id="dock-tcp-pos">X: 0.08 · Y: 0.85 · Z: 0.00</span>
+      <!-- Segmented Workcell Telemetry Strip -->
+      <div id="workcell-dock" aria-label="Live workcell kinematics and accuracy">
+        <div class="dock-metric">
+          <span class="dock-label">TCP Pose</span>
+          <span class="dock-val tabular" id="dock-tcp-pos">X 0.08 · Y 0.85 · Z 0.00</span>
         </div>
-        <div class="dock-metric-pill">
-          <span class="dock-label">GRIPPER</span>
-          <span class="dock-val" id="dock-gripper-state">100% OPEN</span>
+        <div class="dock-metric">
+          <span class="dock-label">Gripper</span>
+          <span class="dock-val tabular" id="dock-gripper-state">100% OPEN</span>
         </div>
-        <div class="dock-metric-pill" title="Spatial Accuracy: 70% Position + 30% Upright Orientation">
-          <span class="dock-label">ACCURACY</span>
-          <span class="dock-val" id="dock-spatial-accuracy">--%</span>
+        <div class="dock-metric" title="Spatial Accuracy: 70% Position + 30% Upright Orientation">
+          <span class="dock-label">Accuracy</span>
+          <span class="dock-val tabular" id="dock-spatial-accuracy">—</span>
         </div>
-        <div class="dock-metric-pill" title="Physical Stability Hold (18 ticks = 0.30s post-release verification)">
-          <span class="dock-label">STABILITY</span>
-          <span class="dock-val" id="dock-stability-status">IDLE</span>
+        <div class="dock-metric" title="Post-release 18-tick (0.30s) physical stability hold">
+          <span class="dock-label">Stability</span>
+          <span class="dock-val tabular" id="dock-stability-status">IDLE</span>
         </div>
-        <div class="dock-metric-pill" title="Feetech STS3215 Bus Power & Max Torque">
-          <span class="dock-label">ACTUATORS</span>
-          <span class="dock-val" id="dock-actuators-power">0.6W · 0.00Nm</span>
+        <div class="dock-metric" title="Feetech STS3215 Bus Power &amp; Peak Torque">
+          <span class="dock-label">Actuators</span>
+          <span class="dock-val tabular" id="dock-actuators-power">0.6 W · 0.00 Nm</span>
         </div>
-        <div class="dock-metric-pill">
-          <span class="dock-label">SIM RATE</span>
-          <span class="dock-val" id="dock-fps-val">60.0 FPS</span>
+        <div class="dock-metric">
+          <span class="dock-label">Rate</span>
+          <span class="dock-val tabular" id="dock-fps-val">60.0 Hz</span>
         </div>
       </div>
     </main>
 
-    <!-- Unified Conversational Command Bar (Bottom Only) -->
-    <section id="command-bar-container" class="unified-bottom-dock size-normal">
-      <!-- Interactive Dock Height Resizer Handle -->
-      <div class="dock-resizer" id="dock-resizer" title="Drag to adjust dock height">
+    <!-- Distinctive Natural-Language Command Composer -->
+    <section id="command-bar-container" class="unified-bottom-dock size-normal" aria-label="Natural-language command composer">
+      <div class="dock-resizer" id="dock-resizer" title="Drag to adjust composer height">
         <div class="dock-resizer-line"></div>
       </div>
 
-      <!-- Essential Playground Challenge Chips (Clean icons, no emojis) -->
-      <div class="chips-row">
-        <button class="prompt-chip active" data-prompt="wave hi">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path
-              d="M18 11V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v0M14 10V4a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v2M10 10.5V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v8" />
-          </svg>
-          <span>Wave Hi</span>
-        </button>
-        <button class="prompt-chip"
-          data-prompt="Make a structure with 2 blocks in the first layer and 2 blocks on top of it.">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <rect x="3" y="14" width="8" height="7" rx="1" />
-            <rect x="13" y="14" width="8" height="7" rx="1" />
-            <rect x="3" y="3" width="8" height="7" rx="1" />
-            <rect x="13" y="3" width="8" height="7" rx="1" />
-          </svg>
-          <span>2x2 Structure</span>
-        </button>
-        <button class="prompt-chip" data-prompt="Build a 6-block pyramid tower.">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M12 2L2 22h20L12 2z" />
-          </svg>
-          <span>6-Block Pyramid</span>
-        </button>
-        <button class="prompt-chip" data-prompt="Make a 3-layer tower of red, blue and yellow.">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M12 2L2 7l10 5 10-5-10-5zM2 12l10 5 10-5" />
-          </svg>
-          <span>3-Layer Tower</span>
-        </button>
-        <button class="prompt-chip" data-prompt="Make a block train with all boxes in one line.">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <rect x="2" y="7" width="20" height="10" rx="2" />
-            <path d="M7 17v2M17 17v2M2 12h20" />
-          </svg>
-          <span>Block Train</span>
-        </button>
-        <button class="prompt-chip" data-prompt="Point at the blue cube.">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="10"></circle>
-            <polyline points="12 8 8 12 12 16"></polyline>
-            <line x1="16" y1="12" x2="8" y2="12"></line>
-          </svg>
-          <span>Point at Blue</span>
-        </button>
-        <button class="prompt-chip" data-prompt="Snap the gripper jaws.">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M7 16V4m10 12V4M3 8h18M3 16h18" />
-          </svg>
-          <span>Snap Gripper</span>
-        </button>
+      <!-- Contextual Execution Status & Intervention Strip -->
+      <div class="composer-status-row" id="dock-agent-feedback">
+        <div class="composer-status-left">
+          <span class="chat-status-dot" id="chat-status-dot" aria-hidden="true"></span>
+          <span class="chat-state-badge tabular" id="chat-state-badge">IDLE</span>
+          <span class="composer-feedback-text" id="dock-feedback-text">Enter a manipulation command or choose a task below.</span>
+        </div>
+        <div class="composer-status-actions">
+          <button type="button" class="btn-composer-util btn-composer-reset" id="btn-rest-inline" title="Halt execution and reset arm to baseline">
+            <span>Reset</span>
+          </button>
+        </div>
       </div>
 
-      <!-- Unified Command & Guidance Input Bar -->
+      <!-- Quick Task Suggestions -->
+      <div class="chips-row" role="list" aria-label="Quick task suggestions">
+        <button type="button" class="prompt-chip" data-prompt="wave hi">Wave Hi</button>
+        <button type="button" class="prompt-chip" data-prompt="Make a structure with 2 blocks in the first layer and 2 blocks on top of it.">2×2 Structure</button>
+        <button type="button" class="prompt-chip" data-prompt="Build a 6-block pyramid tower.">6-Block Pyramid</button>
+        <button type="button" class="prompt-chip" data-prompt="Make a 3-layer tower of red, blue and yellow.">3-Layer Tower</button>
+        <button type="button" class="prompt-chip" data-prompt="Make a block train with all boxes in one line.">Block Train</button>
+        <button type="button" class="prompt-chip" data-prompt="Point at the blue cube.">Point at Blue</button>
+        <button type="button" class="prompt-chip" data-prompt="Snap the gripper jaws.">Snap Gripper</button>
+      </div>
+
+      <!-- Primary Input Bar -->
       <div class="command-input-wrapper">
-        <svg class="cmd-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-          stroke-width="2.5">
-          <polyline points="9 18 15 12 9 6"></polyline>
-        </svg>
+        <span class="cmd-icon" aria-hidden="true">&gt;</span>
         <input type="text" id="command-input"
-          placeholder='e.g. "wave hi"'
+          aria-label="Natural language robot instruction"
+          placeholder='Instruct the robot arm (e.g. "Build a 3-layer tower") — ↑↓ history'
           autocomplete="off" />
+        <button type="button" class="btn-input-mic" id="mic-btn" title="Voice command input" aria-label="Voice input" style="display: none;">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+            <line x1="12" y1="19" x2="12" y2="23"></line>
+          </svg>
+        </button>
+        <span class="cmd-shortcut-hint tabular" aria-hidden="true">Enter</span>
         <button type="button" class="send-btn" id="send-command-btn" aria-label="Execute command">
           <span>Execute</span>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
-            stroke-linecap="round" stroke-linejoin="round">
-            <line x1="22" y1="2" x2="11" y2="13"></line>
-            <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+            <polyline points="12 5 19 12 12 19"></polyline>
           </svg>
         </button>
       </div>
     </section>
 
-    <!-- Minimal Telemetry & Cost Panel (Right Side / Mobile Drawer) -->
-    <aside id="telemetry-panel">
-      <!-- Interactive Sidebar Width Resizer Handle -->
-      <div class="sidebar-resizer" id="sidebar-resizer" title="Drag to adjust sidebar width">
+    <!-- Right Telemetry & Diagnostics Drawer -->
+    <aside id="telemetry-panel" aria-label="Robotics Telemetry and Diagnostics">
+      <div class="sidebar-resizer" id="sidebar-resizer" title="Drag to resize telemetry width">
         <div class="sidebar-resizer-line"></div>
       </div>
 
-      <!-- Mobile Drawer Pull Handle & Header (Visible only on mobile/tablet) -->
+      <!-- Mobile Sheet Handle -->
       <div class="mobile-drawer-header">
         <div class="mobile-drawer-handle"></div>
         <div class="mobile-drawer-bar">
           <div class="mobile-drawer-title-group">
             <span class="mobile-drawer-dot"></span>
-            <span class="mobile-drawer-title">Execution Telemetry &amp; Logs</span>
+            <span class="mobile-drawer-title">Workcell Telemetry</span>
           </div>
-          <button class="btn-close-drawer" id="btn-close-sidebar" aria-label="Close telemetry panel" title="Close">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-              stroke-linecap="round" stroke-linejoin="round">
+          <button type="button" class="btn-close-drawer" id="btn-close-sidebar" aria-label="Close telemetry" title="Close">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <line x1="18" y1="6" x2="6" y2="18"></line>
               <line x1="6" y1="6" x2="18" y2="18"></line>
             </svg>
@@ -365,137 +319,147 @@
         </div>
       </div>
 
-      <!-- Sidebar Tab Switcher (Telemetry & Execution Story + Width Controls) -->
-      <div class="sidebar-tab-switcher">
-        <button class="tab-btn active" id="tab-btn-telemetry">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
-          </svg>
-          <span>Telemetry</span>
+      <!-- 3-Way Segmented Telemetry Tabs -->
+      <div class="sidebar-tab-switcher" role="tablist" aria-label="Telemetry sections">
+        <button type="button" class="tab-btn active" id="tab-btn-telemetry" role="tab" aria-selected="true">
+          <span>Execution</span>
         </button>
-        <button class="tab-btn" id="tab-btn-logs">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <polyline points="4 17 10 11 4 5" />
-            <line x1="12" y1="19" x2="20" y2="19" />
-          </svg>
-          <span>Execution Story</span>
-          <span class="tab-badge" id="logs-badge-count">0</span>
+        <button type="button" class="tab-btn" id="tab-btn-spatial" role="tab" aria-selected="false">
+          <span>Spatial &amp; State</span>
+        </button>
+        <button type="button" class="tab-btn" id="tab-btn-logs" role="tab" aria-selected="false">
+          <span>Stream</span>
+          <span class="tab-badge tabular" id="logs-badge-count">0</span>
         </button>
       </div>
 
-      <!-- View 1: Telemetry & Evaluation Cards (Clean Essential View) -->
+      <!-- View 1: Execution, Stability, Actuators & Actions -->
       <div id="telemetry-view" class="sidebar-view active">
-        <!-- 1. Agent Execution Status & Thought Stream -->
-        <div class="card agent-execution-card" id="agent-execution-card">
-          <div class="card-title">
-            <div style="display: flex; align-items: center; gap: 7px;">
-              <span class="agent-title-dot"></span>
-              <span>Agent Execution</span>
+        <!-- 1. Execution & Cognitive Status -->
+        <section class="panel-section" id="agent-execution-card">
+          <div class="section-header-row">
+            <div class="section-title-group">
+              <span class="agent-title-dot" aria-hidden="true"></span>
+              <h2 class="panel-heading">Execution</h2>
             </div>
-            <div style="display: flex; gap: 6px; align-items: center;">
-              <span class="thought-status-badge" id="vla-status-badge">READY</span>
+            <div class="section-badges-row">
+              <span class="status-badge" id="vla-status-badge">READY</span>
+              <div class="thought-size-controls" title="Adjust reasoning log height">
+                <button type="button" class="btn-thought-size" id="btn-thought-smaller" aria-label="Decrease thought box height">−</button>
+                <span class="thought-size-label tabular" id="thought-size-label">M</span>
+                <button type="button" class="btn-thought-size" id="btn-thought-larger" aria-label="Increase thought box height">+</button>
+              </div>
             </div>
           </div>
-          <div class="thought-box" id="vla-thought-box">
-            Ready for command
-          </div>
+
+          <div class="thought-box size-md" id="vla-thought-box">Ready for command</div>
+
           <div class="plan-progress-container">
+            <div class="progress-meta-row">
+              <span class="progress-meta-label" id="vla-progress-text">Idle</span>
+              <span class="progress-meta-mode tabular" id="vla-mode-badge">AUTONOMOUS</span>
+            </div>
             <div class="progress-track">
               <div class="progress-bar-fill" id="vla-progress-fill"></div>
             </div>
           </div>
-        </div>
 
-        <!-- 2. Task Evaluation -->
-        <div class="card" id="evaluation-card">
-          <div class="card-title">
-            <span>Evaluation</span>
-            <div style="display: flex; gap: 6px; align-items: center;">
-              <span class="thought-status-badge" id="telemetry-stability-badge">STABILITY: IDLE</span>
+          <div class="hjepa-strip">
+            <div class="hjepa-item">
+              <span class="metric-label">Subgoal</span>
+              <span class="metric-val tabular" id="hjepa-subgoal-display">Idle</span>
+            </div>
+            <div class="hjepa-item">
+              <span class="metric-label">Latent Residual</span>
+              <span class="metric-val tabular" id="hjepa-residual-display">0.000</span>
+            </div>
+            <div class="hjepa-item">
+              <span class="metric-label">Recoveries</span>
+              <span class="metric-val tabular" id="hjepa-anomaly-display">0</span>
             </div>
           </div>
-          <div class="token-metrics-grid">
-            <div class="token-metric-item">
-              <span class="token-metric-label">Spatial Accuracy</span>
-              <span class="token-metric-val" id="spatial-acc-display" style="color: #ffffff;">0.0%</span>
-            </div>
-            <div class="token-metric-item">
-              <span class="token-metric-label">Completion</span>
-              <span class="token-metric-val" id="completion-score-display">0.00 / 1.00</span>
-            </div>
-            <div class="token-metric-item">
-              <span class="token-metric-label">Hold Settle</span>
-              <span class="token-metric-val" id="hold-ticks-display">0 / 18</span>
-            </div>
-            <div class="token-metric-item">
-              <span class="token-metric-label">Verification</span>
-              <span class="token-metric-val" id="stability-text-display">Pending</span>
-            </div>
-          </div>
-        </div>
+        </section>
 
-        <!-- 2B. Feetech STS3215 Actuator Physics (SO-ARM100 Digital Twin) -->
-        <div class="card" id="actuators-card">
-          <div class="card-title">
-            <div style="display: flex; align-items: center; gap: 7px;">
-              <span
-                style="display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #38bdf8;"></span>
-              <span>Feetech STS3215 Actuators</span>
+        <!-- 2. Verification & Physical Stability -->
+        <section class="panel-section" id="evaluation-card">
+          <div class="section-header-row">
+            <h2 class="panel-heading">Verification</h2>
+            <span class="status-badge" id="telemetry-stability-badge">STABILITY: IDLE</span>
+          </div>
+          <div class="metrics-grid-2">
+            <div class="metric-cell">
+              <span class="metric-label">Spatial Accuracy</span>
+              <span class="metric-val tabular" id="spatial-acc-display">0.0%</span>
             </div>
-            <div style="display: flex; gap: 6px; align-items: center;">
-              <span class="thought-status-badge" id="actuator-bus-badge"
-                style="color: #38bdf8; border-color: rgba(56, 189, 248, 0.35); background: rgba(56, 189, 248, 0.08);">7.4V
-                BUS</span>
+            <div class="metric-cell">
+              <span class="metric-label">Completion</span>
+              <span class="metric-val tabular" id="completion-score-display">0.00 / 1.00</span>
+            </div>
+            <div class="metric-cell">
+              <span class="metric-label">Hold Settle</span>
+              <span class="metric-val tabular" id="hold-ticks-display">0 / 18</span>
+            </div>
+            <div class="metric-cell">
+              <span class="metric-label">Status</span>
+              <span class="metric-val tabular" id="stability-text-display">Pending</span>
             </div>
           </div>
-          <div class="token-metrics-grid">
-            <div class="token-metric-item">
-              <span class="token-metric-label">Power Draw</span>
-              <span class="token-metric-val" id="actuator-power-display" style="color: #ffffff;">0.6 W</span>
-            </div>
-            <div class="token-metric-item">
-              <span class="token-metric-label">Peak Torque</span>
-              <span class="token-metric-val" id="actuator-peak-torque">0.00 Nm</span>
-            </div>
-            <div class="token-metric-item">
-              <span class="token-metric-label">Avg Load</span>
-              <span class="token-metric-val" id="actuator-avg-load">0.0%</span>
-            </div>
-            <div class="token-metric-item">
-              <span class="token-metric-label">Max Temp</span>
-              <span class="token-metric-val" id="actuator-max-temp">24.5°C</span>
-            </div>
-          </div>
-        </div>
+        </section>
 
-        <!-- 3. Dedicated Rest Arm & Randomize Spawns Card -->
-        <div class="card" id="action-controls-card">
-          <div class="card-title">
-            <span>Controls &amp; Disturbance</span>
+        <!-- 3. Actuators (STS3215 Digital Twin) -->
+        <section class="panel-section" id="actuators-card">
+          <div class="section-header-row">
+            <h2 class="panel-heading">Actuators · STS3215</h2>
+            <span class="status-badge status-badge-accent tabular" id="actuator-bus-badge">7.4V BUS</span>
           </div>
-          <div class="controls-disturbance-list" style="display: flex; flex-direction: column; gap: 12px; width: 100%;">
-            <button class="btn-rest-hero btn-ctrl-action btn-ctrl-reset" id="btn-rest-main" title="Immediately halt active execution and reset simulation to baseline"
-              style="display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; padding: 11px 16px; border-radius: 8px; font-weight: 600; font-size: 0.82rem; cursor: pointer; background: rgba(244, 63, 94, 0.08); border: 1px solid rgba(244, 63, 94, 0.28); color: #fda4af;">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-                stroke-linecap="round" stroke-linejoin="round" style="color: #fb7185; flex-shrink: 0;">
+          <div class="metrics-grid-2">
+            <div class="metric-cell">
+              <span class="metric-label">Power Draw</span>
+              <span class="metric-val tabular" id="actuator-power-display">0.6 W</span>
+            </div>
+            <div class="metric-cell">
+              <span class="metric-label">Peak Torque</span>
+              <span class="metric-val tabular" id="actuator-peak-torque">0.00 Nm</span>
+            </div>
+            <div class="metric-cell">
+              <span class="metric-label">Avg Load</span>
+              <span class="metric-val tabular" id="actuator-avg-load">0.0%</span>
+            </div>
+            <div class="metric-cell">
+              <span class="metric-label">Max Temp</span>
+              <span class="metric-val tabular" id="actuator-max-temp">24.5°C</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. Workcell Intervention Controls -->
+        <section class="panel-section" id="action-controls-card">
+          <div class="section-header-row">
+            <h2 class="panel-heading">Workcell Controls</h2>
+          </div>
+          <div class="workcell-actions-grid">
+            <button type="button" class="btn-workcell-action btn-ctrl-reset" id="btn-rest-main"
+              title="Halt execution immediately and restore baseline layout">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
                 <path d="M3 3v5h5" />
               </svg>
-              <span>Reset Baseline (Halt Execution)</span>
+              <span>Reset</span>
             </button>
-            <button class="btn-rest-hero btn-ctrl-action btn-ctrl-randomize" id="btn-randomize-main" title="Randomize block layout on tabletop"
-              style="display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; padding: 11px 16px; border-radius: 8px; font-weight: 600; font-size: 0.82rem; cursor: pointer; background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.28); color: #bae6fd;">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-                stroke-linecap="round" stroke-linejoin="round" style="color: #38bdf8; flex-shrink: 0;">
-                <rect x="2" y="2" width="20" height="20" rx="5" ry="5"></rect>
+            <button type="button" class="btn-workcell-action btn-ctrl-randomize" id="btn-randomize-main"
+              title="Spawn cubes at randomized collision-free positions">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="2" y="2" width="20" height="20" rx="4"></rect>
                 <path d="M16 8h.01M8 8h.01M8 16h.01M16 16h.01M12 12h.01"></path>
               </svg>
-              <span>Randomize Layout (Test Perception)</span>
+              <span>Randomize</span>
             </button>
-            <button class="btn-rest-hero btn-ctrl-action btn-ctrl-nudge" id="btn-nudge-block" title="Inject disturbance perturbation to nearest block"
-              style="display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; padding: 11px 16px; border-radius: 8px; font-weight: 600; font-size: 0.82rem; cursor: pointer; background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.28); color: #fde68a;">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-                stroke-linecap="round" stroke-linejoin="round" style="color: #f59e0b; flex-shrink: 0;">
+            <button type="button" class="btn-workcell-action btn-ctrl-nudge" id="btn-nudge-block"
+              title="Apply physical disturbance to test closed-loop re-perception">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <polyline points="5 9 2 12 5 15"></polyline>
                 <polyline points="9 5 12 2 15 5"></polyline>
                 <polyline points="15 19 12 22 9 19"></polyline>
@@ -503,96 +467,205 @@
                 <line x1="2" y1="12" x2="22" y2="12"></line>
                 <line x1="12" y1="2" x2="12" y2="22"></line>
               </svg>
-              <span>Nudge Block (Disturbance Test)</span>
+              <span>Nudge</span>
             </button>
-            <span class="controls-footnote" style="display: block; width: 100%; text-align: center; font-family: var(--font-mono); font-size: 0.68rem; color: var(--text-dim); margin-top: 2px;">
-              Scatters blocks to random tabletop positions within 5-DOF reach envelope
-            </span>
           </div>
-        </div>
+          <p class="controls-footnote">
+            Resets pose, scatters cubes within 5-DOF reach, or perturbs a block mid-task.
+          </p>
+        </section>
       </div>
 
-      <!-- View 2: Live Execution & Audit Log Terminal -->
+      <!-- View 2: Spatial Understanding, Perception Tracks, Joints & Diagnostics -->
+      <div id="spatial-view" class="sidebar-view" style="display: none;">
+        <!-- Perception Tracks -->
+        <section class="panel-section">
+          <div class="section-header-row">
+            <h2 class="panel-heading">Perception Tracks</h2>
+            <span class="status-badge status-badge-ok tabular" id="perception-conf-badge">96% CONF</span>
+          </div>
+          <div class="perception-meta-strip">
+            <div class="meta-strip-item">
+              <span class="meta-strip-label">Calibration</span>
+              <span class="meta-strip-val tabular" id="meta-calib-status">CALIBRATED</span>
+            </div>
+            <div class="meta-strip-item">
+              <span class="meta-strip-label">Phase</span>
+              <span class="meta-strip-val tabular" id="meta-exec-phase">OBSERVE / IDLE</span>
+            </div>
+          </div>
+          <div class="tracks-table-wrapper">
+            <table class="tracks-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Object</th>
+                  <th>Est. XYZ</th>
+                  <th>Conf</th>
+                  <th>State</th>
+                </tr>
+              </thead>
+              <tbody id="perception-tracks-body">
+                <tr>
+                  <td colspan="5" class="table-empty-cell">Waiting for perception frames…</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Semantic Spatial Map -->
+        <section class="panel-section">
+          <div class="section-header-row">
+            <h2 class="panel-heading">Semantic Spatial Map</h2>
+            <span class="status-badge tabular" id="relations-count-tag">0 relations</span>
+          </div>
+          <div class="tracks-table-wrapper">
+            <table class="tracks-table">
+              <thead>
+                <tr>
+                  <th>Entity</th>
+                  <th>State</th>
+                  <th>XZ (m)</th>
+                  <th>Grasp</th>
+                </tr>
+              </thead>
+              <tbody id="semantic-table-body">
+                <tr>
+                  <td colspan="4" class="table-empty-cell">Mapping tabletop entities…</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="relations-chips" id="relations-chips">
+            <span class="rel-chip">No stacked relations</span>
+          </div>
+        </section>
+
+        <!-- Frontier Exploration -->
+        <section class="panel-section">
+          <div class="section-header-row">
+            <h2 class="panel-heading">Frontier Coverage</h2>
+            <span class="status-badge tabular" id="frontier-pct">25%</span>
+          </div>
+          <div class="progress-track">
+            <div class="progress-bar-fill" id="frontier-bar-fill" style="width: 25%;"></div>
+          </div>
+          <div class="quadrant-grid">
+            <div class="metric-cell"><span class="metric-label">NW</span><span class="metric-val tabular" id="quad-nw">25%</span></div>
+            <div class="metric-cell"><span class="metric-label">NE</span><span class="metric-val tabular" id="quad-ne">25%</span></div>
+            <div class="metric-cell"><span class="metric-label">SW</span><span class="metric-val tabular" id="quad-sw">25%</span></div>
+            <div class="metric-cell"><span class="metric-label">SE</span><span class="metric-val tabular" id="quad-se">25%</span></div>
+          </div>
+          <div class="frontier-meta-row">
+            <span id="meta-frontier-wpt">READY</span>
+            <span class="tabular" id="meta-grid-stats">—</span>
+          </div>
+        </section>
+
+        <!-- Joint Kinematics (Progressive Disclosure) -->
+        <details class="panel-disclosure" open>
+          <summary class="panel-disclosure-summary">
+            <span>Joint Kinematics &amp; TCP</span>
+            <span class="disclosure-val tabular" id="tcp-coords">[0.080, 0.850, 0.000]</span>
+          </summary>
+          <div class="panel-disclosure-body">
+            <div class="metrics-grid-2">
+              <div class="metric-cell"><span class="metric-label">J1 Base Yaw</span><span class="metric-val tabular" id="joint-yaw">0.0°</span></div>
+              <div class="metric-cell"><span class="metric-label">J2 Shoulder</span><span class="metric-val tabular" id="joint-shoulder">0.0°</span></div>
+              <div class="metric-cell"><span class="metric-label">J3 Elbow</span><span class="metric-val tabular" id="joint-elbow">0.0°</span></div>
+              <div class="metric-cell"><span class="metric-label">J4 Wrist Pitch</span><span class="metric-val tabular" id="joint-wrist">0.0°</span></div>
+              <div class="metric-cell"><span class="metric-label">J5 Wrist Roll</span><span class="metric-val tabular" id="joint-roll">0.0°</span></div>
+              <div class="metric-cell"><span class="metric-label">J6 Gripper</span><span class="metric-val tabular" id="joint-gripper">100% Open</span></div>
+            </div>
+          </div>
+        </details>
+
+        <!-- Inference & Token Diagnostics (Collapsed by default) -->
+        <details class="panel-disclosure">
+          <summary class="panel-disclosure-summary">
+            <span>VLA Token &amp; Inference Cost</span>
+            <span class="disclosure-val tabular" id="cost-total-display">$0.00000</span>
+          </summary>
+          <div class="panel-disclosure-body">
+            <div class="metrics-grid-2">
+              <div class="metric-cell"><span class="metric-label">Input Tokens</span><span class="metric-val tabular" id="input-tokens-display">0</span></div>
+              <div class="metric-cell"><span class="metric-label">Output Tokens</span><span class="metric-val tabular" id="output-tokens-display">0</span></div>
+              <div class="metric-cell"><span class="metric-label">API Calls</span><span class="metric-val tabular" id="calls-count-display">0 calls</span></div>
+              <div class="metric-cell"><span class="metric-label">Last Call</span><span class="metric-val tabular" id="last-call-cost-display">$0.00000</span></div>
+            </div>
+            <div class="cost-footer-row">
+              <span class="metric-label tabular" id="avg-cost-label">Avg: $0.00000/call</span>
+              <button type="button" class="btn-logs-action" id="btn-reset-cost">Reset Meter</button>
+            </div>
+            <div class="cost-history-list" id="cost-history-list">
+              <div class="cost-history-empty">No cloud inferences this session</div>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <!-- View 3: Live Execution & Audit Log Stream -->
       <div id="logs-view" class="sidebar-view" style="display: none;">
         <div class="logs-panel-card">
-          <!-- Logs Top Controls -->
           <div class="logs-header">
             <div class="logs-header-title">
               <span class="logs-live-indicator"></span>
               <span class="logs-header-heading">Execution Stream</span>
-              <span class="logs-counter-badge" id="logs-total-count">0</span>
+              <span class="logs-counter-badge tabular" id="logs-total-count">0</span>
             </div>
             <div class="logs-header-actions">
-              <button class="btn-logs-action" id="btn-open-logs-tab" title="Open Execution Stream in a New Tab">
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                  stroke-linecap="round" stroke-linejoin="round">
+              <button type="button" class="btn-logs-action" id="btn-open-logs-tab" title="Open Stream in New Tab">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                   <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
                   <polyline points="15 3 21 3 21 9"></polyline>
                   <line x1="10" y1="14" x2="21" y2="3"></line>
                 </svg>
-                <span>New Tab</span>
+                <span>Pop-out</span>
               </button>
-              <button class="btn-logs-action active" id="btn-toggle-autoscroll" title="Toggle Auto-Scroll">
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <line x1="12" y1="5" x2="12" y2="19" />
-                  <polyline points="19 12 12 19 5 12" />
-                </svg>
+              <button type="button" class="btn-logs-action active" id="btn-toggle-autoscroll" title="Toggle Auto-Scroll">
                 <span id="autoscroll-label">Scroll: ON</span>
               </button>
-              <button class="btn-logs-action" id="btn-clear-logs" title="Clear Event Logs">
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <polyline points="3 6 5 6 21 6" />
-                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-                </svg>
+              <button type="button" class="btn-logs-action" id="btn-clear-logs" title="Clear Log Buffer">
                 <span>Clear</span>
               </button>
             </div>
           </div>
 
-          <!-- Category Filter Bar -->
           <div class="logs-filter-bar">
-            <button class="log-filter-chip active" data-filter="all">All</button>
-            <button class="log-filter-chip" data-filter="perception">Vision</button>
-            <button class="log-filter-chip" data-filter="vla">VLA</button>
-            <button class="log-filter-chip" data-filter="motion">Motion</button>
-            <button class="log-filter-chip" data-filter="contact">Contact</button>
-            <button class="log-filter-chip" data-filter="stability">Stability</button>
-            <button class="log-filter-chip" data-filter="system">System</button>
+            <button type="button" class="log-filter-chip active" data-filter="all">All</button>
+            <button type="button" class="log-filter-chip" data-filter="perception">Vision</button>
+            <button type="button" class="log-filter-chip" data-filter="vla">VLA</button>
+            <button type="button" class="log-filter-chip" data-filter="motion">Motion</button>
+            <button type="button" class="log-filter-chip" data-filter="contact">Contact</button>
+            <button type="button" class="log-filter-chip" data-filter="stability">Stability</button>
+            <button type="button" class="log-filter-chip" data-filter="system">System</button>
           </div>
 
-          <!-- Scrollable Log Entries Stream Container -->
           <div class="logs-stream-container" id="logs-stream-container">
-            <div class="logs-list" id="logs-list">
-              <!-- Dynamically populated via app.js -->
-            </div>
+            <div class="logs-list" id="logs-list"></div>
           </div>
 
-          <!-- Bottom Status Footer -->
           <div class="logs-footer-bar">
-            <span class="logs-footer-text">
-              <span class="logs-dot-pulse"></span> Explainable narrative audit · Human-understandable story stream
-            </span>
+            <span class="logs-footer-text">Real-time kinematic &amp; perceptual event audit</span>
           </div>
         </div>
       </div>
     </aside>
-    <!-- Drawer Backdrop (Visible on mobile when drawer is open) -->
+
+    <!-- Mobile Backdrop -->
     <div id="sidebar-backdrop" class="sidebar-backdrop"></div>
   </div>
 
   <!-- Gemini API Key & Model Configuration Modal -->
   <div id="settings-modal" class="modal-workspace-backdrop" style="display: none;">
-    <div class="workspace-settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title" style="max-width: 540px;">
+    <div class="workspace-settings-dialog modal-narrow" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
       <div class="ws-modal-header">
         <div class="ws-modal-header-title">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-            stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 2l-2 2m-1-1l-3 3m2-2l-2 2m-7 1a7 7 0 1 0 7 7c0-1.07-.26-2.09-.72-3l3.72-3.72-2-2-1.28 1.28-2-2L14 7.28z"></path>
-          </svg>
           <h3 id="settings-modal-title">Google Gemini VLA Configuration</h3>
         </div>
-        <button class="btn-icon-close" id="close-settings-btn" title="Close Settings (Esc)" aria-label="Close">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <button type="button" class="btn-icon-close" id="close-settings-btn" title="Close (Esc)" aria-label="Close">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <line x1="18" y1="6" x2="6" y2="18"></line>
             <line x1="6" y1="6" x2="18" y2="18"></line>
           </svg>
@@ -602,19 +675,15 @@
       <div class="ws-modal-body">
         <div class="ws-section">
           <div class="ws-section-header">
-            <span class="ws-section-title">GEMINI API KEY</span>
-            <span class="ws-section-desc">Enables live open-ended physical spatial reasoning with Gemini</span>
+            <label for="api-key-input" class="ws-section-title">Gemini API Key</label>
+            <span class="ws-section-desc">Enables open-ended spatial reasoning with Gemini</span>
           </div>
 
           <div class="api-key-input-group">
             <div class="api-key-input-wrapper">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="api-key-icon">
-                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-                <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-              </svg>
-              <input type="password" id="api-key-input" placeholder="Enter your Google Gemini API key (AIzaSy...)" autocomplete="off" spellcheck="false" />
-              <button type="button" class="btn-toggle-key-visibility" id="btn-toggle-key-visibility" title="Show/Hide API Key">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" id="key-vis-icon">
+              <input type="password" id="api-key-input" placeholder="AIzaSy…" autocomplete="new-password" data-lpignore="true" spellcheck="false" />
+              <button type="button" class="btn-toggle-key-visibility" id="btn-toggle-key-visibility" title="Show or hide API key" aria-label="Toggle API key visibility">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" id="key-vis-icon" aria-hidden="true">
                   <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
                   <circle cx="12" cy="12" r="3"></circle>
                 </svg>
@@ -630,35 +699,38 @@
 
         <div class="ws-section">
           <div class="ws-section-header">
-            <span class="ws-section-title">MULTIMODAL REASONING MODEL</span>
-            <span class="ws-section-desc">Select Gemini vision-language model for task planning</span>
+            <label for="model-select" class="ws-section-title">Multimodal Reasoning Model</label>
+            <span class="ws-section-desc">Select model for vision-language planning</span>
           </div>
           <div class="model-select-wrapper">
             <select id="model-select" class="model-select-dropdown">
-              <option value="gemini-2.5-flash">Gemini 2.5 Flash (Recommended - Ultra Low Latency)</option>
-              <option value="gemini-1.5-flash">Gemini 1.5 Flash (Standard Fast)</option>
-              <option value="gemini-1.5-pro">Gemini 1.5 Pro (Deep Multimodal Reasoning)</option>
+              <optgroup label="Recommended · Fast &amp; Free-Tier Compatible">
+                <option value="gemini-3.8-flash">Gemini 3.8 Flash · High-Intelligence Fast (Recommended)</option>
+                <option value="gemini-4-hydrogen">Gemini 4 Hydrogen · Fast Agentic Workflow</option>
+                <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite · Ultra-Low Latency</option>
+              </optgroup>
+              <optgroup label="Frontier &amp; Embodied Spatial Reasoning">
+                <option value="gemini-robotics-er-2-preview">Gemini Robotics ER 2 Preview · Embodied VLM</option>
+                <option value="gemini-4-neon">Gemini 4 Neon · Balanced Frontier Reasoning</option>
+                <option value="gemini-4-carbon">Gemini 4 Carbon · Deepest Reasoning</option>
+                <option value="gemini-3.1-pro-preview">Gemini 3.1 Pro Preview · Deep Spatial Reasoning</option>
+                <option value="gemini-3-flash-preview">Gemini 3 Flash Preview · Multimodal Reasoning</option>
+              </optgroup>
+              <optgroup label="Compatibility">
+                <option value="gemini-2.5-flash">Gemini 2.5 Flash · Legacy Fast</option>
+              </optgroup>
             </select>
           </div>
         </div>
 
         <div class="api-key-info-callout">
-          <div class="callout-header">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <circle cx="12" cy="12" r="10"></circle>
-              <line x1="12" y1="16" x2="12" y2="12"></line>
-              <line x1="12" y1="8" x2="12.01" y2="8"></line>
-            </svg>
-            <span>Client-Side Privacy &amp; Fallback Notice</span>
-          </div>
+          <div class="callout-header">Session-Only Privacy &amp; Fallback</div>
           <p class="callout-text">
-            Your API key is stored securely in your browser's <code>localStorage</code> and transmitted only to your private isolated session to query Google Gemini. If no API key is provided, AERO automatically uses deterministic spatial reasoning and rule-based trajectory synthesis.
+            Keys are held only in this tab&rsquo;s <code>sessionStorage</code> (never <code>localStorage</code> or disk), cleared automatically when the tab closes, and isolated to your private server session. Without a key, AERO runs its built-in deterministic spatial planner.
           </p>
-          <div class="callout-footer">
-            <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer" class="link-ai-studio">
-              Get a free API key from Google AI Studio &rarr;
-            </a>
-          </div>
+          <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer" class="link-ai-studio">
+            Get an API key from Google AI Studio →
+          </a>
         </div>
       </div>
 
@@ -674,17 +746,10 @@
     <div class="workspace-settings-dialog" role="dialog" aria-modal="true" aria-labelledby="ws-modal-title">
       <div class="ws-modal-header">
         <div class="ws-modal-header-title">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-            stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="3" width="7" height="7"></rect>
-            <rect x="14" y="3" width="7" height="7"></rect>
-            <rect x="14" y="14" width="7" height="7"></rect>
-            <rect x="3" y="14" width="7" height="7"></rect>
-          </svg>
-          <h3 id="ws-modal-title">Studio Themes &amp; Appearance</h3>
+          <h3 id="ws-modal-title">Workspace Appearance &amp; Overlays</h3>
         </div>
-        <button class="btn-icon-close" id="btn-close-workspace-modal" title="Close Settings (Esc)" aria-label="Close">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <button type="button" class="btn-icon-close" id="btn-close-workspace-modal" title="Close (Esc)" aria-label="Close">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <line x1="18" y1="6" x2="6" y2="18"></line>
             <line x1="6" y1="6" x2="18" y2="18"></line>
           </svg>
@@ -692,117 +757,109 @@
       </div>
 
       <div class="ws-modal-body">
-        <!-- Vibrant Colour Themes -->
         <div class="ws-section">
           <div class="ws-section-header">
-            <span class="ws-section-title">COLOUR THEME</span>
-            <span class="ws-section-desc">Select vibrant engineering palette</span>
+            <span class="ws-section-title">Workstation Theme</span>
+            <span class="ws-section-desc">Applies across Studio UI and 3D lighting</span>
           </div>
           <div class="ws-theme-grid">
-            <!-- 1. Monochromatic Noir (Dark 1) -->
-            <button class="ws-theme-card active" data-theme="graphite" id="theme-btn-graphite">
+            <button type="button" class="ws-theme-card active" data-theme="graphite" id="theme-btn-graphite">
               <div class="ws-theme-preview theme-preview-graphite">
                 <div class="preview-bar"></div>
                 <div class="preview-accent"></div>
               </div>
               <div class="ws-theme-info">
-                <span class="ws-theme-name">Monochrome Noir</span>
-                <span class="ws-theme-desc">Obsidian, charcoal &amp; zinc (Dark)</span>
+                <span class="ws-theme-name">Graphite</span>
+                <span class="ws-theme-desc">Matte dark charcoal</span>
               </div>
             </button>
 
-            <!-- 2. Midnight Navy (Dark 2) -->
-            <button class="ws-theme-card" data-theme="midnight" id="theme-btn-midnight">
+            <button type="button" class="ws-theme-card" data-theme="midnight" id="theme-btn-midnight">
               <div class="ws-theme-preview theme-preview-midnight">
                 <div class="preview-bar"></div>
                 <div class="preview-accent"></div>
               </div>
               <div class="ws-theme-info">
-                <span class="ws-theme-name">Midnight Navy</span>
-                <span class="ws-theme-desc">Deep navy &amp; cool blue accent (Dark)</span>
+                <span class="ws-theme-name">Midnight</span>
+                <span class="ws-theme-desc">Deep slate navy</span>
               </div>
             </button>
 
-            <!-- 3. Light Precision (Light 1) -->
-            <button class="ws-theme-card" data-theme="light" id="theme-btn-light">
+            <button type="button" class="ws-theme-card" data-theme="light" id="theme-btn-light">
               <div class="ws-theme-preview theme-preview-light">
                 <div class="preview-bar"></div>
                 <div class="preview-accent"></div>
               </div>
               <div class="ws-theme-info">
-                <span class="ws-theme-name">Light Precision</span>
-                <span class="ws-theme-desc">Clean light grey &amp; cobalt (Light)</span>
+                <span class="ws-theme-name">Precision Light</span>
+                <span class="ws-theme-desc">Cool aluminum grey</span>
               </div>
             </button>
 
-            <!-- 4. Solar Daylight (Light 2) -->
-            <button class="ws-theme-card" data-theme="solar-light" id="theme-btn-solar-light">
+            <button type="button" class="ws-theme-card" data-theme="solar-light" id="theme-btn-solar-light">
               <div class="ws-theme-preview theme-preview-solar-light">
                 <div class="preview-bar"></div>
                 <div class="preview-accent"></div>
               </div>
               <div class="ws-theme-info">
-                <span class="ws-theme-name">Solar Daylight</span>
-                <span class="ws-theme-desc">Warm alabaster &amp; amber gold (Light)</span>
+                <span class="ws-theme-name">Warm Lab</span>
+                <span class="ws-theme-desc">Alabaster &amp; amber</span>
               </div>
             </button>
           </div>
         </div>
 
-        <!-- Section 2: Panel Visibility & 3D Overlays Customization -->
         <div class="ws-section ws-grid-2col">
-          <!-- Sub-col A: Panel Visibility -->
           <div class="ws-subcol">
             <div class="ws-section-header">
-              <span class="ws-section-title">PANEL VISIBILITY</span>
+              <span class="ws-section-title">Panel Visibility</span>
             </div>
             <div class="ws-toggle-list">
               <label class="ws-toggle-item">
-                <span class="ws-toggle-label">Telemetry &amp; Audit Sidebar</span>
+                <span class="ws-toggle-label">Telemetry Sidebar</span>
                 <input type="checkbox" id="toggle-panel-sidebar" checked>
                 <span class="toggle-slider"></span>
               </label>
               <label class="ws-toggle-item">
-                <span class="ws-toggle-label">Command Bar</span>
+                <span class="ws-toggle-label">Command Composer</span>
                 <input type="checkbox" id="toggle-panel-dock" checked>
                 <span class="toggle-slider"></span>
               </label>
               <label class="ws-toggle-item">
-                <span class="ws-toggle-label">Camera PiP Stream</span>
+                <span class="ws-toggle-label">Sensor Monitor PiP</span>
                 <input type="checkbox" id="toggle-panel-pip" checked>
                 <span class="toggle-slider"></span>
               </label>
             </div>
           </div>
 
-          <!-- Sub-col B: 3D Simulation Overlays -->
           <div class="ws-subcol">
             <div class="ws-section-header">
-              <span class="ws-section-title">3D VIEWPORT OVERLAYS</span>
+              <span class="ws-section-title">3D Viewport Overlays</span>
             </div>
             <div class="ws-toggle-list">
               <label class="ws-toggle-item">
-                <span class="ws-toggle-label">Coordinate Axes (Frames)</span>
+                <span class="ws-toggle-label">Coordinate Axes</span>
                 <input type="checkbox" id="toggle-overlay-axes">
                 <span class="toggle-slider"></span>
               </label>
               <label class="ws-toggle-item">
-                <span class="ws-toggle-label">Motion Trajectory Trails</span>
+                <span class="ws-toggle-label">TCP Trajectory Trails</span>
                 <input type="checkbox" id="toggle-overlay-trails" checked>
                 <span class="toggle-slider"></span>
               </label>
               <label class="ws-toggle-item">
-                <span class="ws-toggle-label">Sensor Frustum Pyramids</span>
+                <span class="ws-toggle-label">Sensor Frustums</span>
                 <input type="checkbox" id="toggle-overlay-frustums">
                 <span class="toggle-slider"></span>
               </label>
               <label class="ws-toggle-item">
-                <span class="ws-toggle-label">Perception Bounding Boxes</span>
+                <span class="ws-toggle-label">Perception 3D Boxes</span>
                 <input type="checkbox" id="toggle-overlay-boxes">
                 <span class="toggle-slider"></span>
               </label>
               <label class="ws-toggle-item">
-                <span class="ws-toggle-label">Workspace Grid Floor</span>
+                <span class="ws-toggle-label">Workcell Floor Grid</span>
                 <input type="checkbox" id="toggle-overlay-grid" checked>
                 <span class="toggle-slider"></span>
               </label>
@@ -811,26 +868,18 @@
         </div>
       </div>
 
-      <!-- Modal Footer -->
       <div class="ws-modal-footer">
-        <button class="btn-modal-reset" id="btn-modal-reset-defaults">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
-            <path d="M3 3v5h5"></path>
-          </svg>
-          Reset to Defaults
-        </button>
-        <button class="btn-modal-done" id="btn-modal-close-done">Done</button>
+        <button type="button" class="btn-modal-reset" id="btn-modal-reset-defaults">Reset to Defaults</button>
+        <button type="button" class="btn-modal-done" id="btn-modal-close-done">Done</button>
       </div>
     </div>
   </div>
 
-  <!-- Three.js and Vendor Scripts -->
+  <!-- Three.js & Application Scripts -->
   <script src="/js/vendor/three.min.js"></script>
   <script src="/js/vendor/OrbitControls.js"></script>
-  <!-- Application & Viewport Scripts -->
-  <script src="/js/sim_canvas_3d.js?v=6.0"></script>
-  <script src="/js/app.js?v=8.0"></script>
+  <script src="/js/sim_canvas_3d.js?v=27.0"></script>
+  <script src="/js/app.js?v=27.0"></script>
 </body>
 
 </html>

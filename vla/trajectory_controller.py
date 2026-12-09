@@ -36,6 +36,13 @@ class TrajectoryController:
         self.start_pitch: float = 0.0
         self.lag_stall_count: int = 0
 
+    @property
+    def target_pos(self) -> Optional[List[float]]:
+        """Active waypoint target [x, y, z] for health monitoring, or None when idle."""
+        if self.is_active and 0 <= self.step_idx < len(self.current_plan):
+            return self.current_plan[self.step_idx].get("target")
+        return None
+
     def load_plan(self, plan: List[Dict[str, Any]]):
         self.current_plan = list(plan)
         self.step_idx = 0
@@ -141,7 +148,10 @@ class TrajectoryController:
 
         candidates: List[float] = []
         if step_pitches:
-            candidates = sorted(step_pitches, key=lambda p: abs(p - cur_pitch))
+            if current_step.get("prefer_step_pitch"):
+                candidates = list(step_pitches)
+            else:
+                candidates = sorted(step_pitches, key=lambda p: abs(p - cur_pitch))
         else:
             candidates = [cur_pitch, -1.25, -1.0, -1.45, -0.60, -0.12]
 
