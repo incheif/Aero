@@ -694,7 +694,7 @@ html, body {
   grid-column: 1 / 2;
   grid-row: 3 / 4;
   position: relative;
-  min-height: 122px;
+  min-height: 82px;
   background: var(--surface-1);
   border-top: 1px solid var(--border-subtle);
   padding: 8px var(--space-3) 10px var(--space-3);
@@ -730,105 +730,6 @@ html, body {
 .dock-resizer.active .dock-resizer-line {
   width: 56px;
   background: var(--accent);
-}
-
-.composer-status-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  height: 32px;
-  min-height: 32px;
-  max-height: 32px;
-  padding: 0 10px;
-  background: var(--surface-0);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  flex-shrink: 0;
-  overflow: hidden;
-}
-
-.composer-status-row.feedback-planning {
-  border-color: var(--accent-border);
-}
-
-.composer-status-row.feedback-failed {
-  border-color: var(--status-danger-border);
-  background: var(--status-danger-bg);
-}
-
-.composer-status-left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  flex: 1;
-  overflow: hidden;
-}
-
-.chat-status-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--ink-muted);
-  flex-shrink: 0;
-}
-
-.chat-state-badge {
-  font-family: var(--font-mono);
-  font-size: 0.65rem;
-  font-weight: 600;
-  padding: 1px 6px;
-  border-radius: var(--radius-xs);
-  background: var(--surface-2);
-  border: 1px solid var(--border-subtle);
-  color: var(--ink-secondary);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.composer-feedback-text {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--text-xs);
-  line-height: 20px;
-  color: var(--ink-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.composer-status-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
-.btn-composer-util {
-  height: 22px;
-  padding: 0 8px;
-  border-radius: var(--radius-xs);
-  background: var(--surface-2);
-  border: 1px solid var(--border-subtle);
-  color: var(--ink-secondary);
-  font-family: var(--font-sans);
-  font-size: var(--text-2xs);
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background-color var(--dur-fast) var(--ease-out),
-              color var(--dur-fast) var(--ease-out);
-}
-
-.btn-composer-util:hover {
-  background: var(--surface-3);
-  color: var(--ink-primary);
-}
-
-.btn-composer-reset:hover {
-  border-color: var(--status-danger-border);
-  color: var(--status-danger);
 }
 
 .chips-row {

@@ -127,7 +127,7 @@ document.addEventListener('DOMContentLoaded', () => {
       // Defaults
       this.theme = 'graphite';
       this.panels = { sidebar: true, dock: true, pip: true };
-      this.overlays = { axes: false, trails: true, frustums: false, boxes: false, grid: true };
+      this.overlays = { trails: true, frustums: false, boxes: false, grid: true };
 
       this.init();
     }
@@ -162,7 +162,10 @@ document.addEventListener('DOMContentLoaded', () => {
       try {
         const savedOverlays = JSON.parse(localStorage.getItem('AERO_WORKSPACE_OVERLAYS'));
         if (savedOverlays && typeof savedOverlays === 'object') {
-          this.overlays = { ...this.overlays, ...savedOverlays };
+          if (typeof savedOverlays.trails === 'boolean') this.overlays.trails = savedOverlays.trails;
+          if (typeof savedOverlays.frustums === 'boolean') this.overlays.frustums = savedOverlays.frustums;
+          if (typeof savedOverlays.boxes === 'boolean') this.overlays.boxes = savedOverlays.boxes;
+          if (typeof savedOverlays.grid === 'boolean') this.overlays.grid = savedOverlays.grid;
         }
       } catch (e) { }
       this.applyOverlays(false);
@@ -240,9 +243,6 @@ document.addEventListener('DOMContentLoaded', () => {
     applyOverlays(save = true) {
       if (!this.simCanvas) return;
 
-      if (typeof this.simCanvas.toggleAxes === 'function') {
-        this.simCanvas.toggleAxes(this.overlays.axes);
-      }
       if (typeof this.simCanvas.toggleTrails === 'function') {
         this.simCanvas.toggleTrails(this.overlays.trails);
       }
@@ -257,12 +257,10 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       // Sync checkboxes and viewport quick-toggle buttons
-      const cbAxes = document.getElementById('toggle-overlay-axes');
       const cbTrails = document.getElementById('toggle-overlay-trails');
       const cbFrustums = document.getElementById('toggle-overlay-frustums');
       const cbBoxes = document.getElementById('toggle-overlay-boxes');
       const cbGrid = document.getElementById('toggle-overlay-grid');
-      if (cbAxes) cbAxes.checked = !!this.overlays.axes;
       if (cbTrails) cbTrails.checked = !!this.overlays.trails;
       if (cbFrustums) cbFrustums.checked = !!this.overlays.frustums;
       if (cbBoxes) cbBoxes.checked = !!this.overlays.boxes;
@@ -282,7 +280,7 @@ document.addEventListener('DOMContentLoaded', () => {
     resetDefaults() {
       this.theme = 'graphite';
       this.panels = { sidebar: true, dock: true, pip: true };
-      this.overlays = { axes: false, trails: true, frustums: false, boxes: false, grid: true };
+      this.overlays = { trails: true, frustums: false, boxes: false, grid: true };
 
       this.setTheme('graphite', true);
       this.applyPanels(true);
@@ -340,10 +338,6 @@ document.addEventListener('DOMContentLoaded', () => {
       });
 
       // Overlay toggles
-      document.getElementById('toggle-overlay-axes')?.addEventListener('change', (e) => {
-        this.overlays.axes = e.target.checked;
-        this.applyOverlays(true);
-      });
       document.getElementById('toggle-overlay-trails')?.addEventListener('change', (e) => {
         this.overlays.trails = e.target.checked;
         this.applyOverlays(true);
@@ -643,10 +637,6 @@ document.addEventListener('DOMContentLoaded', () => {
           thoughtBox.classList.remove('rejected', 'gesture');
         }
       }
-      const dockState = document.getElementById('chat-state-badge');
-      if (dockState && !holdStartFeedback && data.vla.status) {
-        dockState.textContent = data.vla.status;
-      }
       if (vlaBadge && !holdStartFeedback) {
         vlaBadge.textContent = rawVlaStatus;
         if (rawVlaStatus === 'REJECTED' || rawVlaStatus === 'FAILED') {
@@ -664,11 +654,6 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       if (modelPill && data.vla.model) {
         modelPill.textContent = `AERO (${data.vla.model})`;
-      }
-
-      if (!holdStartFeedback) {
-        const activeSub = (data.hjepa && data.hjepa.active_subgoal) || '';
-        updateComposerStatusLine(rawVlaStatus, activeSub, data.vla.thought);
       }
 
       // Update VLA Mode Badge (Theme-aware)
@@ -928,11 +913,6 @@ document.addEventListener('DOMContentLoaded', () => {
       updateLogsFromTelemetry(data.logs);
     }
 
-    // 10. Update Conversational Dialogue & Human-in-the-Loop
-    if (data.dialogue) {
-      updateDialogueUI(data.dialogue);
-    }
-
     // 11. Process Narrative Story Logs
     if (data.narrative_logs && Array.isArray(data.narrative_logs) && data.narrative_logs.length > 0) {
       appendNarrativeLogs(data.narrative_logs);
@@ -1108,8 +1088,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const dockEl = document.getElementById('command-bar-container');
   const dockResizer = document.getElementById('dock-resizer');
 
-  // Restore saved dock height if previously dragged (enforce minimum so 3 composer rows never crush)
-  const MIN_DOCK_HEIGHT = 122;
+  // Restore saved dock height if previously dragged (enforce minimum so composer rows never crush)
+  const MIN_DOCK_HEIGHT = 82;
   const savedDockHeight = localStorage.getItem('AERO_DOCK_HEIGHT');
   if (savedDockHeight && dockEl) {
     const h = parseInt(savedDockHeight, 10);
@@ -1360,85 +1340,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  function toSingleLineStatus(rawText, fallback = '') {
-    const cleaned = String(rawText || '')
-      .replace(/[*_`]+/g, '')
-      .replace(/[\r\n]+/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-    return cleaned || fallback;
-  }
-
-  function updateComposerStatusLine(status, activeSubgoal = '', detailText = '') {
-    const feedbackText = document.getElementById('dock-feedback-text');
-    if (!feedbackText) return;
-    const st = String(status || 'IDLE').toUpperCase();
-    const cleanSub = toSingleLineStatus(activeSubgoal);
-
-    if (st === 'REJECTED' || st === 'FAILED') {
-      const reasonLine = toSingleLineStatus(detailText, 'Command could not be executed — see Telemetry.');
-      feedbackText.textContent = reasonLine.length > 120 ? reasonLine.slice(0, 117) + '…' : reasonLine;
-      return;
-    }
-    if (st === 'EXECUTING' || st === 'PLANNING' || st === 'REASONING') {
-      feedbackText.textContent = cleanSub && cleanSub.toLowerCase() !== 'idle'
-        ? cleanSub
-        : 'Executing command — see Telemetry & Stream for live details.';
-      return;
-    }
-    if (st === 'COMPLETED') {
-      feedbackText.textContent = 'Completed — ready for next command.';
-      return;
-    }
-    feedbackText.textContent = 'Enter a manipulation command or choose a task below.';
-  }
-
-  function updateDialogueUI(d) {
-    if (!d || pendingExecutionHold) return;
-
-    // 1. State badge & Dot
-    const badge = document.getElementById('chat-state-badge');
-    const dot = document.getElementById('chat-status-dot');
-    const badgeDot = document.getElementById('chat-badge-dot');
-    const dockCard = document.getElementById('dock-agent-feedback');
-
-    if (badge) {
-      badge.textContent = d.state || 'IDLE';
-      badge.style.color = '';
-      badge.style.background = '';
-      badge.style.borderColor = '';
-      if (d.state === 'PAUSED_BY_USER' || d.state === 'PAUSED_BY_ANOMALY') {
-        badge.style.color = 'var(--status-warn)';
-        badge.style.borderColor = 'var(--status-warn-border)';
-        if (dot) dot.style.background = 'var(--status-warn)';
-        if (badgeDot) badgeDot.style.display = 'inline-block';
-      } else if (d.state === 'EXECUTING') {
-        badge.style.color = 'var(--status-ok)';
-        badge.style.borderColor = 'var(--status-ok-border)';
-        if (dot) dot.style.background = 'var(--status-ok)';
-        if (badgeDot) badgeDot.style.display = 'none';
-      } else if (d.state === 'FAILED' || d.state === 'REJECTED') {
-        badge.style.color = 'var(--status-danger)';
-        badge.style.borderColor = 'var(--status-danger-border)';
-        if (dot) dot.style.background = 'var(--status-danger)';
-        if (badgeDot) badgeDot.style.display = 'none';
-        if (dockCard) {
-          dockCard.classList.remove('feedback-planning');
-          dockCard.classList.add('feedback-failed');
-        }
-      } else {
-        if (dot) dot.style.background = 'var(--ink-muted)';
-        if (badgeDot) badgeDot.style.display = 'none';
-        if (dockCard) {
-          dockCard.classList.remove('feedback-failed', 'feedback-planning');
-        }
-      }
-    }
-
-    // 2. Keep bottom composer bar strictly single-line without dumping full step logs
-    updateComposerStatusLine(d.state, d.active_subgoal_desc, '');
-  }
-
   function renderChatHistory(msgs) {
     const stream = document.getElementById('chat-messages-stream');
     if (!stream) return;
@@ -1524,14 +1425,6 @@ document.addEventListener('DOMContentLoaded', () => {
       cmdInput.focus();
     }
     pendingExecutionHold = null;
-    updateComposerStatusLine('IDLE');
-    const badge = document.getElementById('chat-state-badge');
-    if (badge) {
-      badge.innerText = 'IDLE';
-      badge.style.color = '';
-      badge.style.background = '';
-      badge.style.borderColor = '';
-    }
     try {
       await sessionFetch('/api/vla/chat/reset', {
         method: 'POST',
@@ -1702,27 +1595,6 @@ document.addEventListener('DOMContentLoaded', () => {
       progText.textContent = 'Execution started…';
     }
 
-    const dockFb = document.getElementById('dock-feedback-text');
-    const dockContainer = document.getElementById('dock-agent-feedback');
-    const stateBadge = document.getElementById('chat-state-badge');
-    const chatDot = document.getElementById('chat-status-dot');
-
-    if (dockFb) {
-      dockFb.textContent = `Executing: "${toSingleLineStatus(text)}"`;
-    }
-    if (dockContainer) {
-      dockContainer.classList.remove('feedback-failed');
-      dockContainer.classList.add('feedback-planning');
-    }
-    if (stateBadge) {
-      stateBadge.textContent = 'EXECUTING';
-      stateBadge.style.color = 'var(--accent)';
-      stateBadge.style.borderColor = 'var(--accent-border)';
-    }
-    if (chatDot) {
-      chatDot.style.background = 'var(--accent)';
-    }
-
     // Record EXECUTION STARTED immediately in top-right Stream badge & log list
     const startLog = {
       id: 'local_start_' + Date.now(),
@@ -1739,17 +1611,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const model = getSessionModel();
 
     try {
-      const badge = document.getElementById('chat-state-badge');
-      const isPaused = badge && (badge.innerText.includes('PAUSE'));
-      const endpoint = isPaused ? '/api/vla/chat' : '/api/vla/command';
-      const payload = isPaused ? { message: text, session_id: sessionId } : {
+      const payload = {
         command: text,
         api_key: apiKey,
         model: model,
         session_id: sessionId,
       };
 
-      const resp = await sessionFetch(endpoint, {
+      const resp = await sessionFetch('/api/vla/command', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
@@ -1772,7 +1641,6 @@ document.addEventListener('DOMContentLoaded', () => {
           vBadge.textContent = 'REJECTED';
           vBadge.className = 'status-badge badge-rejected';
         }
-        updateComposerStatusLine('REJECTED', '', res.reason || res.thought);
         setExecutionBlocked(false);
       }
       if (res.api_warning) {
@@ -1781,7 +1649,16 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (err) {
       pendingExecutionHold = null;
       console.error('Command submission error:', err);
-      updateComposerStatusLine('FAILED', '', 'Request failed — check server connection.');
+      const tBox = document.getElementById('vla-thought-box');
+      const vBadge = document.getElementById('vla-status-badge');
+      if (tBox) {
+        tBox.textContent = 'Request failed — check server connection.';
+        tBox.classList.add('rejected');
+      }
+      if (vBadge) {
+        vBadge.textContent = 'FAILED';
+        vBadge.className = 'status-badge badge-rejected';
+      }
       setExecutionBlocked(false);
     } finally {
       window.__isSubmittingCommand = false;
@@ -1897,20 +1774,11 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // 2. Clear state badges and thought box immediately for zero-lag responsiveness
-    const stateBadge = document.getElementById('chat-state-badge');
-    const chatDot = document.getElementById('chat-status-dot');
     const vlaBadge = document.getElementById('vla-status-badge');
     const tBox = document.getElementById('vla-thought-box');
     const progFill = document.getElementById('vla-progress-fill');
     const progText = document.getElementById('vla-progress-text');
 
-    if (stateBadge) {
-      stateBadge.innerText = 'IDLE';
-      stateBadge.style.color = '';
-      stateBadge.style.background = '';
-      stateBadge.style.borderColor = '';
-    }
-    if (chatDot) chatDot.style.background = 'var(--status-ok)';
     pendingExecutionHold = null;
     if (vlaBadge) {
       vlaBadge.textContent = 'READY';
@@ -1925,7 +1793,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     if (progFill) progFill.style.width = '0%';
     if (progText) progText.textContent = 'Idle';
-    updateComposerStatusLine('IDLE');
 
     const resetLog = {
       id: 'local_reset_' + Date.now(),
@@ -1974,7 +1841,6 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   document.getElementById('btn-rest-header')?.addEventListener('click', triggerRestArm);
-  document.getElementById('btn-rest-inline')?.addEventListener('click', triggerRestArm);
   document.getElementById('btn-rest-main')?.addEventListener('click', triggerRestArm);
   document.getElementById('btn-randomize-main')?.addEventListener('click', triggerRandomizeLayout);
   document.getElementById('btn-nudge-block')?.addEventListener('click', triggerNudgeBlock);

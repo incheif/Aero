@@ -17,7 +17,7 @@
     })();
   </script>
   <link rel="stylesheet" href="/css/tokens.css?v=27.0">
-  <link rel="stylesheet" href="/css/style.css?v=27.0">
+  <link rel="stylesheet" href="/css/style.css?v=28.0">
 </head>
 
 <body>
@@ -242,20 +242,6 @@
     <section id="command-bar-container" class="unified-bottom-dock size-normal" aria-label="Natural-language command composer">
       <div class="dock-resizer" id="dock-resizer" title="Drag to adjust composer height">
         <div class="dock-resizer-line"></div>
-      </div>
-
-      <!-- Contextual Execution Status & Intervention Strip -->
-      <div class="composer-status-row" id="dock-agent-feedback">
-        <div class="composer-status-left">
-          <span class="chat-status-dot" id="chat-status-dot" aria-hidden="true"></span>
-          <span class="chat-state-badge tabular" id="chat-state-badge">IDLE</span>
-          <span class="composer-feedback-text" id="dock-feedback-text">Enter a manipulation command or choose a task below.</span>
-        </div>
-        <div class="composer-status-actions">
-          <button type="button" class="btn-composer-util btn-composer-reset" id="btn-rest-inline" title="Halt execution and reset arm to baseline">
-            <span>Reset</span>
-          </button>
-        </div>
       </div>
 
       <!-- Quick Task Suggestions -->
@@ -839,11 +825,6 @@
             </div>
             <div class="ws-toggle-list">
               <label class="ws-toggle-item">
-                <span class="ws-toggle-label">Coordinate Axes</span>
-                <input type="checkbox" id="toggle-overlay-axes">
-                <span class="toggle-slider"></span>
-              </label>
-              <label class="ws-toggle-item">
                 <span class="ws-toggle-label">TCP Trajectory Trails</span>
                 <input type="checkbox" id="toggle-overlay-trails" checked>
                 <span class="toggle-slider"></span>
@@ -878,8 +859,8 @@
   <!-- Three.js & Application Scripts -->
   <script src="/js/vendor/three.min.js"></script>
   <script src="/js/vendor/OrbitControls.js"></script>
-  <script src="/js/sim_canvas_3d.js?v=27.0"></script>
-  <script src="/js/app.js?v=27.0"></script>
+  <script src="/js/sim_canvas_3d.js?v=28.0"></script>
+  <script src="/js/app.js?v=29.0"></script>
 </body>
 
 </html>

@@ -46,10 +46,7 @@ class SimCanvas3D {
     this.showColliders = false;
     this.showPerceptionBoxes = true;
     this.showFrustums = true;
-    this.showAxes = false;
     this.showGrid = true;
-    this.axesHelper = null;
-    this.tableAxesHelper = null;
     this.perceptionMeshes = {};
     this.sensorFrustumGroup = null;
     this.wristSensorBeam = null;
@@ -143,7 +140,6 @@ class SimCanvas3D {
 
     // 5. Studio Environment: Floor, Table, Target Zone
     this.setupEnvironment();
-    this.setupAxesHelper();
 
     // 6. Articulated Panda Robot Arm (RobotArm.tsx from new_project_1)
     this.buildRobotArm();
@@ -242,27 +238,6 @@ class SimCanvas3D {
       { id: 'block_purple', name: 'Purple Cube', color: '#9333EA', position: [0.20, 0.7535, -0.27], rotation: [0, 0, 0, 1] },
     ];
     this.updateBlocks(DEFAULT_BLOCKS);
-  }
-
-  setupAxesHelper() {
-    // 1. Arm Base Mount Coordinate Axes (RGB = XYZ: Red=X, Green=Y, Blue=Z)
-    this.axesHelper = new THREE.AxesHelper(0.22);
-    this.axesHelper.position.set(-0.28, 0.725, 0.0);
-    this.axesHelper.visible = !!this.showAxes;
-    this.scene.add(this.axesHelper);
-
-    // 2. Table Center Origin Coordinate Axes
-    this.tableAxesHelper = new THREE.AxesHelper(0.14);
-    this.tableAxesHelper.position.set(0.0, 0.721, 0.0);
-    this.tableAxesHelper.visible = !!this.showAxes;
-    this.scene.add(this.tableAxesHelper);
-  }
-
-  toggleAxes(show) {
-    this.showAxes = (show !== undefined ? !!show : !this.showAxes);
-    if (this.axesHelper) this.axesHelper.visible = this.showAxes;
-    if (this.tableAxesHelper) this.tableAxesHelper.visible = this.showAxes;
-    return this.showAxes;
   }
 
   toggleTrails(show) {
