@@ -37,13 +37,15 @@ class EpisodicMemoryAgent:
     """
 
     def __init__(self, storage_path: str = "models/episodic_memory.json"):
+        if storage_path == "models/episodic_memory.json" and os.environ.get("PYTEST_CURRENT_TEST"):
+            storage_path = ""
         self.storage_path = storage_path
         self.episodes: List[Dict[str, Any]] = []
         self._load_memory()
 
     def _load_memory(self):
         """Loads persistent episodic memory from disk."""
-        if os.path.exists(self.storage_path):
+        if self.storage_path and os.path.exists(self.storage_path):
             try:
                 with open(self.storage_path, "r", encoding="utf-8") as f:
                     data = json.load(f)
@@ -57,6 +59,8 @@ class EpisodicMemoryAgent:
 
     def _save_memory(self):
         """Saves current episodic memory to disk."""
+        if not self.storage_path:
+            return
         os.makedirs(os.path.dirname(self.storage_path) or ".", exist_ok=True)
         try:
             with open(self.storage_path, "w", encoding="utf-8") as f:

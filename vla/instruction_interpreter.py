@@ -679,14 +679,24 @@ class InstructionInterpreter:
         )
         if is_multi_towers:
             if is_stairs:
-                # Parse explicit stairs distribution or default to [1, 2, 3] (6 blocks)
+                # Parse explicit stairs distribution or block count, defaulting to [1, 2, 3] (6 blocks)
                 stair_nums = []
                 for m in re.findall(r"\b(\d+|one|two|three|four|five|six)\s*(?:blocks?|cubes?|layers?|tiers?|steps?)?\b", cmd):
                     v = parse_num_token(m)
                     if v is not None and v > 0:
                         stair_nums.append(v)
+                explicit_block_total = None
+                m_blk = re.search(r"\b(\d+|one|two|three|four|five|six)[-\s]+(?:blocks?|cubes?)\b", cmd)
+                if m_blk:
+                    explicit_block_total = parse_num_token(m_blk.group(1))
                 if len(stair_nums) >= 2 and sum(stair_nums) <= MAX_PHYSICAL_BLOCKS:
                     distribution = stair_nums
+                elif explicit_block_total == 3:
+                    distribution = [1, 2]
+                elif explicit_block_total == 4:
+                    distribution = [1, 2, 1]
+                elif explicit_block_total == 5:
+                    distribution = [1, 2, 2]
                 else:
                     distribution = [1, 2, 3]
                 num_towers = len(distribution)
@@ -701,6 +711,8 @@ class InstructionInterpreter:
                 ("yellow", "block_yellow", "Yellow Cube"),
                 ("green", "block_emerald", "Green Cube"),
                 ("orange", "block_orange", "Orange Cube"),
+                ("purple", "block_purple", "Purple Cube"),
+                ("violet", "block_purple", "Purple Cube"),
                 ("cyan", "block_cyan", "Blue Cube"),
                 ("magenta", "block_magenta", "Red Cube"),
                 ("emerald", "block_emerald", "Green Cube"),
@@ -748,6 +760,7 @@ class InstructionInterpreter:
                 "is_possible": True,
                 "status": "OK",
                 "action_type": action,
+                "is_stairs": is_stairs,
                 "num_towers": len(tower_blocks_list),
                 "distribution": distribution,
                 "tower_blocks_list": tower_blocks_list,
@@ -978,6 +991,154 @@ class InstructionInterpreter:
             }
 
         # -------------------------------------------------------------
+        # 8F. RELATIVE PLACEMENT (on top of, next to, beside, left/right/between)
+        # -------------------------------------------------------------
+        if not any(w in cmd for w in ("tower", "pyramid", "layer", "tier", "structure", "wall", "distinct", "stair", "target pad", "target zone", "landing pad")):
+            rel_tokens = [
+                ("crimson", "block_magenta"), ("magenta", "block_magenta"), ("red", "block_magenta"),
+                ("light blue", "block_cyan"), ("cobalt", "block_cyan"), ("cyan", "block_cyan"), ("blue", "block_cyan"),
+                ("yellow", "block_yellow"), ("gold", "block_yellow"),
+                ("emerald", "block_emerald"), ("green", "block_emerald"),
+                ("orange", "block_orange"),
+                ("purple", "block_purple"), ("violet", "block_purple"),
+            ]
+            rel_mentions = []
+            for alias, b_id in rel_tokens:
+                if alias == "green" and any(p in cmd for p in ("green pad", "green target", "green zone", "green circle")):
+                    continue
+                for match in re.finditer(rf"\b{re.escape(alias)}\b", cmd):
+                    if not any(s0 <= match.start() < e0 for s0, e0, _ in rel_mentions):
+                        rel_mentions.append((match.start(), match.end(), b_id))
+            rel_mentions.sort(key=lambda x: x[0])
+            rel_ids = []
+            for _, _, b_id in rel_mentions:
+                if b_id not in rel_ids:
+                    rel_ids.append(b_id)
+
+            rel_match = re.search(
+                r"\b(on\s+top\s+of|onto|on\s+to|above|atop|between|to\s+the\s+left\s+of|left\s+of|"
+                r"to\s+the\s+right\s+of|right\s+of|in\s+front\s+of|behind|next\s+to|beside|adjacent\s+to|alongside)\b",
+                cmd,
+            )
+            if len(rel_ids) >= 2 and rel_match and any(ms > rel_match.start() for ms, _, _ in rel_mentions):
+                subj_id = rel_ids[0]
+                anchor_ids = rel_ids[1:3] if "between" in cmd and len(rel_ids) >= 3 else [rel_ids[1]]
+                subj_name = AVAILABLE_BLOCKS.get(subj_id, {}).get("name", subj_id)
+                anchor_names = [AVAILABLE_BLOCKS.get(a, {}).get("name", a) for a in anchor_ids]
+                rel_label = rel_match.group(1)
+                return {
+                    "is_possible": True,
+                    "status": "OK",
+                    "action_type": "RELATIVE_PLACE",
+                    "target_blocks": [subj_id],
+                    "anchor_blocks": anchor_ids,
+                    "relation": rel_label,
+                    "thought": (
+                        f"Interpreted relative spatial placement: positioning {subj_name} "
+                        f"{rel_label} {' and '.join(anchor_names)} using live tabletop anchor coordinates."
+                    ),
+                }
+
+        # -------------------------------------------------------------
+        # 10. OPEN-ENDED LETTER FORMATIONS (e.g. 'Letter D', 'make a letter D', 'L shape', 'T shape')
+        # -------------------------------------------------------------
+        letter_match = re.search(r"\b(?:letter|char|character)\s+([a-zA-Z])\b", cmd)
+        if not letter_match:
+            letter_match = re.search(r"\b([a-zA-Z])\s+(?:shape|pattern|letter)\b", cmd)
+        if not letter_match:
+            letter_match = re.search(r"\b(?:shape|make|build|form|assemble|create)\s+(?:a\s+|an\s+)?([a-zA-Z])\s*(?:with|using)?\s*(?:the\s+)?(?:blocks|cubes)?\b", cmd)
+            if letter_match and letter_match.group(1).lower() in ("a", "i", "to", "in"):
+                letter_match = None
+
+        if letter_match:
+            target_char = letter_match.group(1).upper()
+            all_blocks = ["block_magenta", "block_cyan", "block_yellow", "block_emerald", "block_orange", "block_purple"]
+            return {
+                "is_possible": True,
+                "status": "OK",
+                "action_type": "BUILD_LETTER",
+                "letter": target_char,
+                "target_blocks": all_blocks,
+                "thought": (
+                    f"Interpreted open-ended instruction for letter formation: Letter '{target_char}'. "
+                    f"Synthesizing 3D metric coordinate layout for '{target_char}' on tabletop workspace. "
+                    f"Compiling atomic manipulation DAG: Approach -> Compliant Lift -> High Clearance Transit -> Precision Deposit."
+                ),
+            }
+
+        # -------------------------------------------------------------
+        # 11. OPEN-ENDED GEOMETRIC SHAPES (e.g. 'triangle', 'cross', 'spiral', 'zigzag', 'diagonal', 'grid')
+        # -------------------------------------------------------------
+        shape_keywords = [
+            ("triangle", "triangle"),
+            ("triangular", "triangle"),
+            ("cross", "cross"),
+            ("plus sign", "plus"),
+            ("plus", "plus"),
+            ("circle", "circle"),
+            ("circular", "circle"),
+            ("ring", "circle"),
+            ("diamond", "diamond"),
+            ("rhombus", "diamond"),
+            ("square", "square"),
+            ("rectangle", "square"),
+            ("box pattern", "square"),
+            ("enclosure", "enclosure"),
+            ("corral", "enclosure"),
+            ("spiral", "spiral"),
+            ("swirl", "spiral"),
+            ("zigzag", "zigzag"),
+            ("zig-zag", "zigzag"),
+            ("zig zag", "zigzag"),
+            ("diagonal", "diagonal"),
+            ("grid", "grid"),
+            ("matrix", "grid"),
+        ]
+        matched_shape = None
+        for kw, s_name in shape_keywords:
+            if re.search(rf"\b{re.escape(kw)}\b", cmd):
+                matched_shape = s_name
+                break
+
+        if matched_shape and not any(w in cmd for w in ("pyramid", "tower", "distinct tower")):
+            all_blocks = ["block_cyan", "block_yellow", "block_magenta", "block_emerald", "block_orange", "block_purple"]
+            return {
+                "is_possible": True,
+                "status": "OK",
+                "action_type": "BUILD_SHAPE",
+                "shape_name": matched_shape,
+                "target_blocks": all_blocks,
+                "thought": (
+                    f"Interpreted open-ended geometric shape instruction: '{matched_shape.capitalize()}'. "
+                    f"Synthesizing tabletop coordinate slots for '{matched_shape}' within the robot's reachable workspace. "
+                    f"Dispatching to Recursive DAG Planner for collision-free trajectory execution."
+                ),
+            }
+
+        # -------------------------------------------------------------
+        # 12. SPATIAL SORTING & PARTITIONING (e.g. 'warm vs cool', 'sort left and right')
+        # -------------------------------------------------------------
+        is_spatial_sort = (
+            any(w in cmd for w in ("sort", "separate", "segregate", "divide", "group", "partition"))
+            and any(w in cmd for w in ("warm", "cool", "color", "colors", "left", "right", "sides", "opposite"))
+        )
+        if is_spatial_sort:
+            sort_mode = "warm_cool" if any(w in cmd for w in ("warm", "cool", "temperature")) else "left_right"
+            all_blocks = ["block_magenta", "block_orange", "block_yellow", "block_cyan", "block_emerald", "block_purple"]
+            return {
+                "is_possible": True,
+                "status": "OK",
+                "action_type": "SPATIAL_SORT",
+                "sort_mode": sort_mode,
+                "target_blocks": all_blocks,
+                "thought": (
+                    f"Interpreted spatial sorting instruction ({sort_mode}). "
+                    f"Synthesizing partitioned landing slots across tabletop quadrants. "
+                    f"Sequencing transfer operations to avoid inter-block spatial collisions."
+                ),
+            }
+
+        # -------------------------------------------------------------
         # 9. TOWER STACKING (Normalized Layer Count & Color Mapping)
         # -------------------------------------------------------------
         # Typo tolerance: "twer", "towr", "stack", "build", "layer"
@@ -1081,97 +1242,6 @@ class InstructionInterpreter:
             }
 
         # -------------------------------------------------------------
-        # 10. OPEN-ENDED LETTER FORMATIONS (e.g. 'Letter D', 'make a letter D', 'L shape', 'T shape')
-        # -------------------------------------------------------------
-        letter_match = re.search(r"\b(?:letter|char|character)\s+([a-zA-Z])\b", cmd)
-        if not letter_match:
-            letter_match = re.search(r"\b([a-zA-Z])\s+(?:shape|pattern|letter)\b", cmd)
-        if not letter_match:
-            letter_match = re.search(r"\b(?:shape|make|build|form|assemble|create)\s+(?:a\s+|an\s+)?([a-zA-Z])\s*(?:with|using)?\s*(?:the\s+)?(?:blocks|cubes)?\b", cmd)
-            if letter_match and letter_match.group(1).lower() in ("a", "i", "to", "in"):
-                letter_match = None
-
-        if letter_match:
-            target_char = letter_match.group(1).upper()
-            all_blocks = ["block_magenta", "block_cyan", "block_yellow", "block_emerald", "block_orange", "block_purple"]
-            return {
-                "is_possible": True,
-                "status": "OK",
-                "action_type": "BUILD_LETTER",
-                "letter": target_char,
-                "target_blocks": all_blocks,
-                "thought": (
-                    f"Interpreted open-ended instruction for letter formation: Letter '{target_char}'. "
-                    f"Synthesizing 3D metric coordinate layout for '{target_char}' on tabletop workspace. "
-                    f"Compiling atomic manipulation DAG: Approach -> Compliant Lift -> High Clearance Transit -> Precision Deposit."
-                ),
-            }
-
-        # -------------------------------------------------------------
-        # 11. OPEN-ENDED GEOMETRIC SHAPES (e.g. 'triangle', 'cross', 'plus', 'square', 'circle', 'diamond', 'enclosure')
-        # -------------------------------------------------------------
-        shape_keywords = [
-            ("triangle", "triangle"),
-            ("triangular", "triangle"),
-            ("cross", "cross"),
-            ("plus sign", "plus"),
-            ("plus", "plus"),
-            ("circle", "circle"),
-            ("circular", "circle"),
-            ("ring", "circle"),
-            ("diamond", "diamond"),
-            ("rhombus", "diamond"),
-            ("square", "square"),
-            ("rectangle", "square"),
-            ("box pattern", "square"),
-            ("enclosure", "enclosure"),
-            ("corral", "enclosure"),
-        ]
-        matched_shape = None
-        for kw, s_name in shape_keywords:
-            if re.search(rf"\b{re.escape(kw)}\b", cmd):
-                matched_shape = s_name
-                break
-
-        if matched_shape and not any(w in cmd for w in ("pyramid", "tower", "distinct tower")):
-            all_blocks = ["block_cyan", "block_yellow", "block_magenta", "block_emerald", "block_orange", "block_purple"]
-            return {
-                "is_possible": True,
-                "status": "OK",
-                "action_type": "BUILD_SHAPE",
-                "shape_name": matched_shape,
-                "target_blocks": all_blocks,
-                "thought": (
-                    f"Interpreted open-ended geometric shape instruction: '{matched_shape.capitalize()}'. "
-                    f"Synthesizing tabletop coordinate slots for '{matched_shape}' within the robot's reachable workspace. "
-                    f"Dispatching to Recursive DAG Planner for collision-free trajectory execution."
-                ),
-            }
-
-        # -------------------------------------------------------------
-        # 12. SPATIAL SORTING & PARTITIONING (e.g. 'warm vs cool', 'sort left and right')
-        # -------------------------------------------------------------
-        is_spatial_sort = (
-            any(w in cmd for w in ("sort", "separate", "segregate", "divide", "group", "partition"))
-            and any(w in cmd for w in ("warm", "cool", "color", "colors", "left", "right", "sides", "opposite"))
-        )
-        if is_spatial_sort:
-            sort_mode = "warm_cool" if any(w in cmd for w in ("warm", "cool", "temperature")) else "left_right"
-            all_blocks = ["block_magenta", "block_orange", "block_yellow", "block_cyan", "block_emerald", "block_purple"]
-            return {
-                "is_possible": True,
-                "status": "OK",
-                "action_type": "SPATIAL_SORT",
-                "sort_mode": sort_mode,
-                "target_blocks": all_blocks,
-                "thought": (
-                    f"Interpreted spatial sorting instruction ({sort_mode}). "
-                    f"Synthesizing partitioned landing slots across tabletop quadrants. "
-                    f"Sequencing transfer operations to avoid inter-block spatial collisions."
-                ),
-            }
-
-        # -------------------------------------------------------------
         # 13. GENERAL OPEN-ENDED SPATIAL ARRANGEMENT (Novel Unseen Complex Tasks)
         # -------------------------------------------------------------
         is_general_arrangement = (
@@ -1255,7 +1325,8 @@ Workcell Constraints:
   - "BUILD_PYRAMID": 3-block stepped, 5-block square, or 6-block stepped pyramid.
   - "BLOCK_TRAIN": aligns all boxes in one line.
   - "BUILD_LETTER": creates 2D tabletop letter formation (e.g. 'D', 'L', 'T', 'H', 'C', 'U', etc.).
-  - "BUILD_SHAPE": creates 2D geometric patterns (triangle, cross, circle, square, diamond, enclosure).
+  - "BUILD_SHAPE": creates 2D geometric patterns (triangle, cross, circle, square, diamond, enclosure, spiral, zigzag, diagonal, grid).
+  - "RELATIVE_PLACE": places one block relative to anchor block(s) (on top of, next to, beside, left of, right of, in front of, behind, between).
   - "SPATIAL_SORT": sorts and partitions blocks (e.g. warm vs cool colors, left vs right).
   - "OPEN_ENDED_ARRANGEMENT": novel unseen spatial manipulation layout.
 - Gestures supported: "wave_high", "wave_hello", "nod", "celebrate", "point_pad", "shake_head".
@@ -1280,8 +1351,7 @@ Respond with ONLY a JSON object with this format:
   "is_possible": true or false,
   "status": "OK" or "IMPOSSIBLE",
   "reason": "Clear explanation if impossible",
-  "action_type": "STACK_TOWER" or "BUILD_LETTER" or "BUILD_SHAPE" or "SPATIAL_SORT" or "OPEN_ENDED_ARRANGEMENT" or "STACK_DUAL_TOWERS" or "BUILD_PYRAMID" or "BLOCK_TRAIN" or "GESTURE" or "EXPLORE" or "CLEAR" or "REST" or "REJECTED",
-  "action_type": "MULTI_LAYER_STRUCTURE" or "UNSTACK_ALL" or "STACK_TOWER" or "BUILD_LETTER" or "BUILD_SHAPE" or "SPATIAL_SORT" or "OPEN_ENDED_ARRANGEMENT" or "STACK_DUAL_TOWERS" or "BUILD_PYRAMID" or "BLOCK_TRAIN" or "GESTURE" or "EXPLORE" or "CLEAR" or "REST" or "REJECTED",
+  "action_type": "MULTI_LAYER_STRUCTURE" or "UNSTACK_ALL" or "RELATIVE_PLACE" or "STACK_TOWER" or "BUILD_LETTER" or "BUILD_SHAPE" or "SPATIAL_SORT" or "OPEN_ENDED_ARRANGEMENT" or "STACK_DUAL_TOWERS" or "STACK_MULTI_TOWERS" or "BUILD_PYRAMID" or "BLOCK_TRAIN" or "GESTURE" or "EXPLORE" or "CLEAR" or "REST" or "REJECTED",
   "layer_counts": [2, 2] or null,
   "gesture_name": "wave_high" or null,
   "layer_count": 3 or null,

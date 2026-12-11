@@ -48,7 +48,7 @@ from simulation.kinematics import (
 
 # Candidate orientation ladders (steep top-down pitches first for clean XZ jaw symmetry)
 PICK_PITCH_CANDIDATES: List[float] = [-1.45, -1.55, -1.35, -1.25, -1.0, -0.80, -0.60, -0.35]
-PLACE_PITCH_CANDIDATES: List[float] = [-1.0, -0.80, -1.25, -0.60, -1.35, -0.35, -0.12]
+PLACE_PITCH_CANDIDATES: List[float] = [-1.25, -1.35, -1.0, -0.80, -0.60, -0.35, -0.12]
 WRIST_ROLL_CANDIDATES: List[float] = [
     0.0,
     math.pi * 0.5,
@@ -221,11 +221,21 @@ def evaluate_joint_pose_clearance(
             if is_vertical_retreat and (p_name.startswith("jaw") or p_name.startswith("palm")):
                 continue
 
-            cx = min(max(p_pos[0], bx - CUBE_HALF), bx + CUBE_HALF)
-            cy = min(max(p_pos[1], by - CUBE_HALF), by + CUBE_HALF)
-            cz = min(max(p_pos[2], bz - CUBE_HALF), bz + CUBE_HALF)
-            dist = math.sqrt((p_pos[0] - cx) ** 2 + (p_pos[1] - cy) ** 2 + (p_pos[2] - cz) ** 2)
-            margin = dist - (p_rad + 0.003)
+            bound = p_rad + 0.003 + min_margin
+            dx_c = abs(p_pos[0] - bx) - CUBE_HALF
+            if dx_c >= bound:
+                continue
+            dy_c = abs(p_pos[1] - by) - CUBE_HALF
+            if dy_c >= bound:
+                continue
+            dz_c = abs(p_pos[2] - bz) - CUBE_HALF
+            if dz_c >= bound:
+                continue
+
+            qx = dx_c if dx_c > 0.0 else 0.0
+            qy = dy_c if dy_c > 0.0 else 0.0
+            qz = dz_c if dz_c > 0.0 else 0.0
+            margin = math.sqrt(qx * qx + qy * qy + qz * qz) - (p_rad + 0.003)
             if margin < min_margin:
                 min_margin = margin
                 worst_blocker = bid
@@ -290,7 +300,7 @@ def _ordered_pitches_for_target(
 ) -> List[float]:
     reachable = []
     for p in pitches:
-        res = solve_ik(target, world_pitch=p, wrist_roll=wrist_roll)
+        res = solve_ik(target, world_pitch=p, wrist_roll=wrist_roll, compute_manip=False)
         if res.success:
             reachable.append(p)
     return reachable
@@ -320,12 +330,12 @@ def check_cartesian_segment_clearance(
             start_tcp[1] + a * (end_tcp[1] - start_tcp[1]),
             start_tcp[2] + a * (end_tcp[2] - start_tcp[2]),
         )
-        ik = solve_ik(pt, gripper=gripper, world_pitch=pitch, wrist_roll=wrist_roll)
+        ik = solve_ik(pt, gripper=gripper, world_pitch=pitch, wrist_roll=wrist_roll, compute_manip=False)
         if not ik.success:
             # Try immediate pitch fallback at this intermediate point
             fallback = None
             for fb_p in PLACE_PITCH_CANDIDATES + [-1.45, -1.55]:
-                cand = solve_ik(pt, gripper=gripper, world_pitch=fb_p, wrist_roll=wrist_roll)
+                cand = solve_ik(pt, gripper=gripper, world_pitch=fb_p, wrist_roll=wrist_roll, compute_manip=False)
                 if cand.success:
                     fallback = cand
                     break
@@ -429,6 +439,8 @@ def choose_collision_free_grasp(
     disallow_configs: Iterable[Tuple[float, float]] = (),
     allow_bias: bool = True,
     preferred_rolls: Optional[List[float]] = None,
+    preferred_pitches: Optional[List[float]] = None,
+    prefer_biased: bool = False,
 ) -> Dict[str, Any]:
     """
     Finds a physically collision-free (pitch, wrist_roll, micro_bias_xz) for descending
@@ -440,9 +452,10 @@ def choose_collision_free_grasp(
     neighbors = _closest_neighbors((bx, bz), blocks, exclude_ids={block_id}, radius=0.16)
     local_blocks = _filter_blocks_near_segment((bx, bz), (bx, bz), blocks, radius=0.22)
     rolls = _candidate_rolls_for_target((bx, bz), neighbors, preferred_rolls=preferred_rolls)
+    pitches = list(preferred_pitches) + [p for p in PICK_PITCH_CANDIDATES if p not in (preferred_pitches or ())] if preferred_pitches else PICK_PITCH_CANDIDATES
 
-    # Candidate micro-biases inside GRASP_BOX (x <= 0.028, z <= 0.030): zero offset first
-    biases: List[Tuple[float, float]] = [(0.0, 0.0)]
+    # Candidate micro-biases inside GRASP_BOX (x <= 0.028, z <= 0.030)
+    biases: List[Tuple[float, float]] = []
     if allow_bias and neighbors:
         _, nx, _, nz, nd = neighbors[0]
         if nd > 1e-4:
@@ -451,6 +464,10 @@ def choose_collision_free_grasp(
                 biases.append((round(ux * mag, 4), round(uz * mag, 4)))
         for ang in (0.0, math.pi * 0.5, math.pi, -math.pi * 0.5):
             biases.append((round(0.012 * math.cos(ang), 4), round(0.012 * math.sin(ang), 4)))
+    if prefer_biased and biases:
+        biases.append((0.0, 0.0))
+    else:
+        biases.insert(0, (0.0, 0.0))
 
     disallowed = set(disallow_configs)
     best: Optional[Dict[str, Any]] = None
@@ -464,23 +481,27 @@ def choose_collision_free_grasp(
         # Check highest hover needed around block
         pick_hover = max(hover_y, compute_safe_hover_y((tx, tz), (tx, tz), local_blocks, exempt_ids={block_id}))
 
-        for pitch in PICK_PITCH_CANDIDATES:
+        for pitch in pitches:
             for roll in rolls:
                 key = (round(pitch, 2), round(roll, 2))
                 if key in disallowed:
                     continue
 
                 # Quick bottom endpoint IK & clearance reject before expensive segment sampling
-                ik_pick = solve_ik((tx, pick_y, tz), gripper=0.0, world_pitch=pitch, wrist_roll=roll)
+                ik_pick = solve_ik((tx, pick_y, tz), gripper=0.0, world_pitch=pitch, wrist_roll=roll, compute_manip=False)
                 if not ik_pick.success:
                     continue
                 pick_open_margin, pick_open_blocker, _ = evaluate_joint_pose_clearance(
                     ik_pick.joints, local_blocks, grasped_block_id=None, exempt_ids=()
                 )
+                if pick_open_margin < 0.001 and best is not None and pick_open_margin < best["clearance"]:
+                    continue
 
-                ik_pinch = solve_ik((tx, pick_y, tz), gripper=1.0, world_pitch=pitch, wrist_roll=roll)
+                # Closed pinch posture has identical arm joints with gripper=1.0
+                pinch_joints = dict(ik_pick.joints)
+                pinch_joints["gripper"] = 1.0
                 pinch_margin, pinch_blocker, _ = evaluate_joint_pose_clearance(
-                    ik_pinch.joints, local_blocks, grasped_block_id=None, exempt_ids=()
+                    pinch_joints, local_blocks, grasped_block_id=None, exempt_ids=()
                 )
                 end_margin = min(pick_open_margin, pinch_margin)
                 end_blocker = pick_open_blocker if pick_open_margin <= pinch_margin else pinch_blocker
@@ -489,7 +510,7 @@ def choose_collision_free_grasp(
                 if end_margin < 0.001 and best is not None and end_margin < best["clearance"]:
                     continue
 
-                ik_hover = solve_ik((tx, pick_hover, tz), gripper=0.0, world_pitch=pitch, wrist_roll=roll)
+                ik_hover = solve_ik((tx, pick_hover, tz), gripper=0.0, world_pitch=pitch, wrist_roll=roll, compute_manip=False)
                 if not ik_hover.success:
                     continue
 
@@ -551,6 +572,8 @@ def choose_collision_free_place(
     blocks: List[Any],
     held_block_id: str,
     disallow_configs: Iterable[Tuple[float, float]] = (),
+    preferred_rolls: Optional[List[float]] = None,
+    preferred_pitches: Optional[List[float]] = None,
 ) -> Dict[str, Any]:
     """
     Finds collision-free (pitch, wrist_roll, hover_y, retract_y) for lowering a held block,
@@ -567,7 +590,8 @@ def choose_collision_free_place(
     place_hover_y = min(MAX_SAFE_REACH_Y, max(SAFE_HOVER_Y, local_top + CUBE_SIZE + 0.045, place_y + 0.055))
     retract_y = min(MAX_SAFE_REACH_Y, max(SAFE_HOVER_Y, place_y + 0.070, local_top + 0.075))
 
-    rolls = _candidate_rolls_for_target((tx, tz), same_tier_neighbors or nearby)
+    rolls = _candidate_rolls_for_target((tx, tz), same_tier_neighbors or nearby, preferred_rolls=preferred_rolls)
+    pitches = list(preferred_pitches) + [p for p in PLACE_PITCH_CANDIDATES if p not in (preferred_pitches or ())] if preferred_pitches else PLACE_PITCH_CANDIDATES
     disallowed = set(disallow_configs)
     best: Optional[Dict[str, Any]] = None
 
@@ -579,79 +603,92 @@ def choose_collision_free_place(
         else:
             blocks_after.append({"id": bid, "position": list(pos), "is_grasped": grasped})
 
-    for pitch in PLACE_PITCH_CANDIDATES:
+    def _eval_place_candidate(pitch_val: float, roll_val: float, cur_place_y: float, ret_start_offset: float) -> Optional[Dict[str, Any]]:
+        key = (round(pitch_val, 2), round(roll_val, 2))
+        if key in disallowed:
+            return None
+
+        ik_place = solve_ik((tx, cur_place_y, tz), gripper=1.0, world_pitch=pitch_val, wrist_roll=roll_val, compute_manip=False)
+        if not ik_place.success:
+            return None
+
+        m_end_desc, b_end_desc, _ = evaluate_joint_pose_clearance(
+            ik_place.joints, local_blocks, grasped_block_id=held_block_id, exempt_ids=support_exempt
+        )
+        ik_open_low = solve_ik((tx, cur_place_y + 0.015, tz), gripper=0.0, world_pitch=pitch_val, wrist_roll=roll_val, compute_manip=False)
+        if not ik_open_low.success:
+            return None
+        m_end_ret, b_end_ret, _ = evaluate_joint_pose_clearance(
+            ik_open_low.joints, blocks_after, grasped_block_id=None, exempt_ids=support_exempt, is_retreat_open=True
+        )
+        quick_worst = min(m_end_desc, m_end_ret)
+        quick_blocker = b_end_desc if m_end_desc <= m_end_ret else b_end_ret
+        if quick_worst < 0.0005 and best is not None and quick_worst < best["clearance"]:
+            return None
+
+        ik_hover = solve_ik((tx, place_hover_y, tz), gripper=1.0, world_pitch=pitch_val, wrist_roll=roll_val, compute_manip=False)
+        ik_ret = solve_ik((tx, retract_y, tz), gripper=0.0, world_pitch=pitch_val, wrist_roll=roll_val, compute_manip=False)
+        if not (ik_hover.success and ik_ret.success):
+            return None
+
+        if quick_worst < 0.0005:
+            ok_desc, m_desc, b_desc = False, quick_worst, quick_blocker
+            ok_ret, m_ret, b_ret = False, quick_worst, quick_blocker
+        else:
+            ok_desc, m_desc, b_desc = check_cartesian_segment_clearance(
+                (tx, place_hover_y, tz),
+                (tx, cur_place_y, tz),
+                gripper=1.0,
+                pitch=pitch_val,
+                wrist_roll=roll_val,
+                blocks=local_blocks,
+                grasped_block_id=held_block_id,
+                exempt_ids=support_exempt,
+                samples=3,
+                min_allowed_margin=0.0005,
+            )
+            ok_ret, m_ret, b_ret = check_cartesian_segment_clearance(
+                (tx, cur_place_y + ret_start_offset, tz),
+                (tx, retract_y, tz),
+                gripper=0.0,
+                pitch=pitch_val,
+                wrist_roll=roll_val,
+                blocks=blocks_after,
+                grasped_block_id=None,
+                exempt_ids=support_exempt,
+                is_retreat_open=True,
+                samples=3,
+                min_allowed_margin=0.0005,
+            )
+
+        worst_margin = min(m_desc, m_ret)
+        worst_blocker = b_desc if m_desc <= m_ret else b_ret
+        return {
+            "ok": bool(ok_desc and ok_ret and worst_margin >= 0.0005),
+            "pitch": float(pitch_val),
+            "wrist_roll": float(roll_val),
+            "place_y": float(cur_place_y),
+            "place_hover_y": float(place_hover_y),
+            "retract_y": float(retract_y),
+            "clearance": float(worst_margin),
+            "blocker_id": worst_blocker,
+            "score": float(worst_margin - 0.0004 * abs(roll_val)),
+        }
+
+    tried_soft_table_pad = False
+    for pitch in pitches:
+        if pitch > -0.95 and (best is None or not best["ok"]) and layer == 0 and not tried_soft_table_pad:
+            tried_soft_table_pad = True
+            for s_pitch in [p for p in pitches if p <= -1.0]:
+                for roll in rolls:
+                    cand = _eval_place_candidate(s_pitch, roll, place_y + 0.003, 0.015)
+                    if cand and cand["ok"]:
+                        return cand
+
         for roll in rolls:
-            key = (round(pitch, 2), round(roll, 2))
-            if key in disallowed:
+            cand = _eval_place_candidate(pitch, roll, place_y, 0.0)
+            if cand is None:
                 continue
-
-            ik_place = solve_ik((tx, place_y, tz), gripper=1.0, world_pitch=pitch, wrist_roll=roll)
-            if not ik_place.success:
-                continue
-
-            # Quick endpoint checks before sampling vertical descent/retract
-            m_end_desc, b_end_desc, _ = evaluate_joint_pose_clearance(
-                ik_place.joints, local_blocks, grasped_block_id=held_block_id, exempt_ids=support_exempt
-            )
-            ik_open_low = solve_ik((tx, place_y + 0.015, tz), gripper=0.0, world_pitch=pitch, wrist_roll=roll)
-            if not ik_open_low.success:
-                continue
-            m_end_ret, b_end_ret, _ = evaluate_joint_pose_clearance(
-                ik_open_low.joints, blocks_after, grasped_block_id=None, exempt_ids=support_exempt, is_retreat_open=True
-            )
-            quick_worst = min(m_end_desc, m_end_ret)
-            quick_blocker = b_end_desc if m_end_desc <= m_end_ret else b_end_ret
-            if quick_worst < 0.0005 and best is not None and quick_worst < best["clearance"]:
-                continue
-
-            ik_hover = solve_ik((tx, place_hover_y, tz), gripper=1.0, world_pitch=pitch, wrist_roll=roll)
-            ik_ret = solve_ik((tx, retract_y, tz), gripper=0.0, world_pitch=pitch, wrist_roll=roll)
-            if not (ik_hover.success and ik_ret.success):
-                continue
-
-            if quick_worst < 0.0005:
-                ok_desc, m_desc, b_desc = False, quick_worst, quick_blocker
-                ok_ret, m_ret, b_ret = False, quick_worst, quick_blocker
-            else:
-                ok_desc, m_desc, b_desc = check_cartesian_segment_clearance(
-                    (tx, place_hover_y, tz),
-                    (tx, place_y, tz),
-                    gripper=1.0,
-                    pitch=pitch,
-                    wrist_roll=roll,
-                    blocks=local_blocks,
-                    grasped_block_id=held_block_id,
-                    exempt_ids=support_exempt,
-                    samples=3,
-                    min_allowed_margin=0.0005,
-                )
-                ok_ret, m_ret, b_ret = check_cartesian_segment_clearance(
-                    (tx, place_y, tz),
-                    (tx, retract_y, tz),
-                    gripper=0.0,
-                    pitch=pitch,
-                    wrist_roll=roll,
-                    blocks=blocks_after,
-                    grasped_block_id=None,
-                    exempt_ids=support_exempt,
-                    is_retreat_open=True,
-                    samples=3,
-                    min_allowed_margin=0.0005,
-                )
-
-            worst_margin = min(m_desc, m_ret)
-            worst_blocker = b_desc if m_desc <= m_ret else b_ret
-            cand = {
-                "ok": bool(ok_desc and ok_ret and worst_margin >= 0.0005),
-                "pitch": float(pitch),
-                "wrist_roll": float(roll),
-                "place_y": float(place_y),
-                "place_hover_y": float(place_hover_y),
-                "retract_y": float(retract_y),
-                "clearance": float(worst_margin),
-                "blocker_id": worst_blocker,
-                "score": float(worst_margin - 0.0004 * abs(roll)),
-            }
             if best is None or (cand["ok"] and not best["ok"]) or (
                 cand["ok"] == best["ok"] and cand["score"] > best["score"]
             ):
@@ -756,7 +793,7 @@ def plan_clear_corridor_waypoints(
         for cx, cz in detour_offsets:
             mid_hi = (cx, cand_y, cz)
             for p in pitches_to_check[:3]:
-                ik_mid = solve_ik(mid_hi, gripper=gripper, world_pitch=p, wrist_roll=wrist_roll)
+                ik_mid = solve_ik(mid_hi, gripper=gripper, world_pitch=p, wrist_roll=wrist_roll, compute_manip=False)
                 if not ik_mid.success:
                     continue
                 m_mid, _, _ = evaluate_joint_pose_clearance(
@@ -819,8 +856,8 @@ def find_free_staging_slot(
     ]
 
     candidates: List[Tuple[float, float, float]] = list(SAFE_STAGING_SLOTS)
-    for gx in (0.14, 0.20, 0.26, 0.32, 0.38):
-        for gz in (-0.30, -0.20, -0.10, 0.0, 0.10, 0.20, 0.30):
+    for gx in (0.32, 0.26, 0.38, 0.22):
+        for gz in (-0.30, -0.20, 0.20, 0.30, -0.10, 0.10, 0.0):
             candidates.append((gx, table_y, gz))
 
     best_slot = SAFE_STAGING_SLOTS[0]
@@ -830,11 +867,7 @@ def find_free_staging_slot(
         if not (-half_x + margin <= cx <= half_x - margin and -half_z + margin <= cz <= half_z - margin):
             continue
         arm_d = math.hypot(cx - ARM_MOUNT[0], cz - ARM_MOUNT[2])
-        if arm_d < 0.44 or arm_d > 0.68:
-            continue
-
-        ik_chk = solve_ik((cx, table_y + 0.0245, cz), gripper=0.0, candidate_pitches=[-1.25, -1.0, -0.80])
-        if not ik_chk.success:
+        if arm_d < 0.48 or arm_d > 0.76:
             continue
 
         dists = [math.hypot(cx - ox, cz - oz) for ox, oz in occupied_xz]
@@ -843,6 +876,13 @@ def find_free_staging_slot(
             dists.append(math.hypot(cx - avoid_xz[0], cz - avoid_xz[1]))
 
         cur_min = min(dists) if dists else 1.0
+        if cur_min < min_clearance and cur_min <= best_min_dist:
+            continue
+
+        ik_chk = solve_ik((cx, table_y + 0.0245, cz), gripper=0.0, candidate_pitches=[-1.25, -1.0, -0.80], compute_manip=False)
+        if not ik_chk.success:
+            continue
+
         if cur_min >= min_clearance:
             return (round(cx, 3), table_y, round(cz, 3))
         if cur_min > best_min_dist:

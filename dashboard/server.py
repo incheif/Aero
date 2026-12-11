@@ -26,11 +26,7 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
 
-try:
-    from dotenv import load_dotenv
-    load_dotenv()
-except ImportError:
-    pass
+# Web sessions enforce strict per-session BYOK key isolation and never inherit host .env credentials.
 
 from simulation.constants import (
     FIXED_DT,
@@ -140,13 +136,12 @@ class UserSession:
         self.vla_agent = GoogleVLAAgent(api_key="")
         self.controller = TrajectoryController()
         self.color_seek = ColorSeekPolicy()
-        self.orchestrator = ClosedLoopRecoveryOrchestrator()
-        self.prev_subgoal_id: Optional[str] = None
-
-        # Multi-Agent Collaborative Framework
+        # Multi-Agent Collaborative Framework (never inherit host .env credentials per session)
         self.memory_agent = EpisodicMemoryAgent()
+        self.orchestrator = ClosedLoopRecoveryOrchestrator(episodic_memory=self.memory_agent)
+        self.prev_subgoal_id: Optional[str] = None
         self.narrator_agent = NarrativeLoggerAgent()
-        self.decomposer_agent = InstructionDecomposerAgent()
+        self.decomposer_agent = InstructionDecomposerAgent(api_key="")
         self.failure_detector = FailureDetectorAgent()
         self.supervisor = HumanDialogueSupervisorAgent(
             memory_agent=self.memory_agent,
@@ -210,6 +205,7 @@ class UserSession:
     def clear_secrets(self):
         """Wipes session-scoped credentials and redacted API state from memory."""
         self.vla_agent.set_api_key("")
+        self.decomposer_agent.set_api_key("")
 
     async def suspend(self, reason: str = "Session auto-suspended after 25 minutes to conserve cloud bandwidth."):
         """Suspends the session to halt continuous physics streaming and bandwidth consumption."""
@@ -425,8 +421,15 @@ class UserSession:
         detected_colors = [c for c, pt in blobs.items() if pt is not None and c not in ("tcp", "pad")]
         self.detected_blobs = {c: blobs[c] for c in detected_colors}
 
-        # Synthesize manipulation, gesture, or feasibility validation through Google VLA using estimated perception
-        result = self.vla_agent.parse_instruction(cmd, obs.rgb, None, semantic_summary, semantic_mapper=self.mapper)
+        # Offload cognitive parsing/planning to thread pool so 60 Hz event loop stays non-blocking
+        result = await asyncio.to_thread(
+            self.vla_agent.parse_instruction,
+            cmd,
+            obs.rgb,
+            None,
+            semantic_summary,
+            self.mapper,
+        )
 
         # If rejected as impossible:
         if not result.get("is_possible", True) or result.get("status") == "IMPOSSIBLE":
@@ -513,41 +516,43 @@ class UserSession:
                     f"Pixel centroids: " + "; ".join([f"{c}: [{int(round(blobs[c][0]))}, {int(round(blobs[c][1]))}]" for c in detected_colors if blobs[c]])
                 )
 
-        # Configure Task-Adaptive Scoring targets
-        task_blocks = []
-        task_targets = {}
-        if result.get("action_type") == "COLORSEEK":
-            task_blocks = ["block_cyan", "block_orange", "block_magenta"]
-            for l_idx, b_id in enumerate(task_blocks):
-                task_targets[b_id] = [STACK_ORIGIN[0], stack_slot_y(l_idx), STACK_ORIGIN[2]]
-        elif result.get("grounding"):
-            for l_idx, g in enumerate(result["grounding"]):
-                b_id = g.get("entity")
-                if b_id:
+        # Configure Task-Adaptive Scoring targets cleanly for ColorSeek / fallback paths
+        def _derive_vla_targets():
+            t_blocks = []
+            t_targets = {}
+            if result.get("action_type") == "COLORSEEK":
+                t_blocks = ["block_cyan", "block_orange", "block_magenta"]
+                for l_idx, b_id in enumerate(t_blocks):
+                    t_targets[b_id] = [STACK_ORIGIN[0], stack_slot_y(l_idx), STACK_ORIGIN[2]]
+            elif result.get("grounding"):
+                for l_idx, g in enumerate(result["grounding"]):
+                    b_id = g.get("entity")
+                    if b_id:
+                        clean_id = b_id if b_id.startswith("block_") else f"block_{b_id}"
+                        if clean_id in self.sim.blocks:
+                            if clean_id not in t_blocks:
+                                t_blocks.append(clean_id)
+                            t_layer = g.get("target_layer", l_idx)
+                            t_coords = g.get("target_coords") or [STACK_ORIGIN[0], stack_slot_y(t_layer), STACK_ORIGIN[2]]
+                            t_targets[clean_id] = list(t_coords)
+            elif result.get("stack_sequence"):
+                for l_idx, b_id in enumerate(result["stack_sequence"]):
                     clean_id = b_id if b_id.startswith("block_") else f"block_{b_id}"
-                    if clean_id in self.sim.blocks:
-                        if clean_id not in task_blocks:
-                            task_blocks.append(clean_id)
-                        t_layer = g.get("target_layer", l_idx)
-                        t_coords = g.get("target_coords") or [STACK_ORIGIN[0], stack_slot_y(t_layer), STACK_ORIGIN[2]]
-                        task_targets[clean_id] = list(t_coords)
-        elif result.get("stack_sequence"):
-            for l_idx, b_id in enumerate(result["stack_sequence"]):
-                clean_id = b_id if b_id.startswith("block_") else f"block_{b_id}"
-                if clean_id in self.sim.blocks and clean_id not in task_blocks:
-                    task_blocks.append(clean_id)
-                    task_targets[clean_id] = [STACK_ORIGIN[0], stack_slot_y(l_idx), STACK_ORIGIN[2]]
-        elif target_block:
-            clean_id = target_block if target_block.startswith("block_") else f"block_{target_block}"
-            if clean_id in self.sim.blocks:
-                task_blocks = [clean_id]
-                task_targets = {clean_id: [STACK_ORIGIN[0], stack_slot_y(0), STACK_ORIGIN[2]]}
-
-        if task_blocks:
-            self.sim.set_active_task(task_blocks, task_targets)
+                    if clean_id in self.sim.blocks and clean_id not in t_blocks:
+                        t_blocks.append(clean_id)
+                        t_targets[clean_id] = [STACK_ORIGIN[0], stack_slot_y(l_idx), STACK_ORIGIN[2]]
+            elif target_block:
+                clean_id = target_block if target_block.startswith("block_") else f"block_{target_block}"
+                if clean_id in self.sim.blocks:
+                    t_blocks = [clean_id]
+                    t_targets = {clean_id: [STACK_ORIGIN[0], stack_slot_y(0), STACK_ORIGIN[2]]}
+            return t_blocks, t_targets
 
         # If ColorSeek closed-loop visual servoing was requested:
         if result.get("action_type") == "COLORSEEK":
+            t_blocks, t_targets = _derive_vla_targets()
+            if t_blocks:
+                self.sim.set_active_task(t_blocks, t_targets)
             self.controller.stop()
             self.explorer.is_exploring = False
             self.color_seek.reset()
@@ -597,10 +602,32 @@ class UserSession:
             return result
 
         # For all complex manipulation tasks: Dispatch through H-JEPA Closed-Loop Recovery Orchestrator
+        # Reuse the exact VLA interpretation & sequence so there is zero plan/execution deviation.
         self.color_seek_active = False
         self.controller.stop()
-        orch_started = self.orchestrator.start_task(self.sim, cmd)
+        interpretation = result.get("interpretation")
+        pref_blocks = None
+        if result.get("mode") == "live_cloud" and result.get("grounding"):
+            live_ents = [
+                g["entity"]
+                for g in result["grounding"]
+                if g.get("entity") and "Clearance" not in str(g.get("role", ""))
+            ]
+            if live_ents:
+                pref_blocks = live_ents
+
+        orch_started = await asyncio.to_thread(
+            self.orchestrator.start_task,
+            self.sim,
+            cmd,
+            None,
+            pref_blocks,
+            interpretation,
+        )
         if orch_started:
+            task_blocks, task_targets = self.orchestrator.get_canonical_task_mapping()
+            if task_blocks:
+                self.sim.set_active_task(task_blocks, task_targets)
             self.total_subgoals_count = len(self.orchestrator.planner.subgoals)
             self.vla_agent.execution_status = "EXECUTING"
             self.vla_agent.latest_thought = (
@@ -614,8 +641,13 @@ class UserSession:
                 f"Action: {result.get('action_type', 'TASK')} · Level 1 & 2 H-JEPA energy validation engaged."
             )
 
-            # Multi-agent breakdown and conversational proposal
-            decomp = self.decomposer_agent.decompose(cmd, self.sim)
+            # Format UI step proposal directly from the canonical orchestrator DAG (0ms, zero divergence)
+            decomp = self.decomposer_agent.format_subgoals_to_proposal(
+                cmd,
+                list(self.orchestrator.planner.subgoals.values()),
+                action_type=result.get("action_type", "TASK"),
+                interpretation=interpretation,
+            )
             self.supervisor.current_instruction = cmd
             self.supervisor.active_steps = decomp.get("easy_steps", [])
             self.supervisor.current_step_idx = 0
@@ -639,6 +671,9 @@ class UserSession:
             }
 
         # Fallback to legacy trajectory controller if orchestrator could not compile subgoals
+        t_blocks, t_targets = _derive_vla_targets()
+        if t_blocks:
+            self.sim.set_active_task(t_blocks, t_targets)
         plan = result.get("plan", [])
         if plan:
             self.controller.load_plan(plan)
@@ -673,6 +708,9 @@ class UserSession:
             if orch_res.get("recovery_triggered"):
                 rec_reason = orch_res.get("recovery_reason") or "Adaptive re-planning engaged."
                 self.failure_detector.notify_recovery_action(rec_reason)
+                task_blocks, task_targets = self.orchestrator.get_canonical_task_mapping()
+                if task_blocks:
+                    self.sim.set_active_task(task_blocks, task_targets)
                 self.log_event(
                     "vla",
                     "ADAPTIVE RECOVERY",
@@ -1234,6 +1272,8 @@ async def api_test_key(req: TestKeyRequest, request: Request):
     if valid:
         sess.vla_agent.set_model(target_model)
         sess.vla_agent.set_api_key(req.api_key)
+        sess.decomposer_agent.set_model(target_model)
+        sess.decomposer_agent.set_api_key(req.api_key)
     return {
         "valid": valid,
         "model": sess.vla_agent.model_name,
@@ -1251,8 +1291,11 @@ async def api_set_key(req: SetKeyRequest, request: Request):
         )
     sess = session_manager.get_or_create(sid)
     if req.model:
-        sess.vla_agent.set_model(validate_model_name(req.model))
+        validated = validate_model_name(req.model)
+        sess.vla_agent.set_model(validated)
+        sess.decomposer_agent.set_model(validated)
     sess.vla_agent.set_api_key(req.api_key)
+    sess.decomposer_agent.set_api_key(req.api_key)
     return {
         "status": "ok",
         "has_key": bool(sess.vla_agent.api_key),
@@ -1268,12 +1311,15 @@ async def api_command(req: CommandRequest, request: Request):
     if sess.is_suspended:
         sess.resume()
     if req.model:
-        sess.vla_agent.set_model(validate_model_name(req.model))
+        validated = validate_model_name(req.model)
+        sess.vla_agent.set_model(validated)
+        sess.decomposer_agent.set_model(validated)
 
     clean_req_key = sanitize_api_key(req.api_key)
     prev_default_key = sess.vla_agent.api_key if sid == "default" else None
     if clean_req_key:
         sess.vla_agent.set_api_key(clean_req_key)
+        sess.decomposer_agent.set_api_key(clean_req_key)
 
     try:
         res = await sess.handle_vla_command(req.command)
@@ -1281,6 +1327,7 @@ async def api_command(req: CommandRequest, request: Request):
         # Never leave a caller-provided API key persisted in the shared "default" fallback session
         if sid == "default" and clean_req_key:
             sess.vla_agent.set_api_key(prev_default_key or "")
+            sess.decomposer_agent.set_api_key(prev_default_key or "")
     return res
 
 
@@ -1304,6 +1351,10 @@ async def api_guidance(req: GuidanceRequest, request: Request):
     guide_res = sess.supervisor.process_guidance(req.guidance, sess.orchestrator, sess.sim)
     if guide_res.get("resumed"):
         sess.is_paused = False
+        sess.failure_detector.notify_recovery_action(guide_res.get("reply", "Human guidance applied"))
+        t_blocks, t_targets = sess.orchestrator.get_canonical_task_mapping()
+        if t_blocks:
+            sess.sim.set_active_task(t_blocks, t_targets)
     return {"status": "ok", **guide_res}
 
 
@@ -1322,6 +1373,10 @@ async def api_chat(req: ChatRequest, request: Request):
         guide_res = sess.supervisor.process_guidance(req.message, sess.orchestrator, sess.sim)
         if guide_res.get("resumed"):
             sess.is_paused = False
+            sess.failure_detector.notify_recovery_action(guide_res.get("reply", "Human guidance applied"))
+            t_blocks, t_targets = sess.orchestrator.get_canonical_task_mapping()
+            if t_blocks:
+                sess.sim.set_active_task(t_blocks, t_targets)
         return {"status": "ok", "action": "GUIDANCE_PROCESSED", **guide_res}
     else:
         return await sess.handle_vla_command(req.message)

@@ -21,10 +21,10 @@ from simulation.constants import (
 )
 
 # Metric parameters for tabletop spatial layouts
-SLOT_SPACING = 0.052  # 52mm center-to-center: 45mm cube + 7mm inter-cube clearance for gripper fingers
-DEFAULT_CENTER_X = 0.40  # Ideal 5-DOF SO-100 kinematic reach sweet spot
+SLOT_SPACING = 0.060  # 60mm center-to-center: 55mm cube + 5mm inter-cube clearance for gripper jaws
+DEFAULT_CENTER_X = 0.37  # Ideal 5-DOF SO-100 kinematic reach sweet spot
 DEFAULT_CENTER_Z = 0.00
-BASE_SURFACE_Y = TABLE_TOP_Y + CUBE_HALF  # ~0.7425m center of cube on tabletop
+BASE_SURFACE_Y = TABLE_TOP_Y + CUBE_HALF  # ~0.7475m center of cube on tabletop
 
 
 def is_within_reach(x: float, y: float, z: float) -> bool:
@@ -116,15 +116,15 @@ class SpatialGeometryEngine:
             ]
 
         elif char in ("C", "U"):
-            # Open curved enclosure
+            # Open curved enclosure with >= 1.0*scale spacing
             if char == "C":
                 slots = [
-                    (ox - scale, oy, oz + scale * 0.6),  # Top tip
-                    (ox - scale, oy, oz - scale * 0.5),  # Top left corner
-                    (ox, oy, oz - scale * 0.8),          # Mid back
-                    (ox + scale, oy, oz - scale * 0.5),  # Bottom left corner
-                    (ox + scale, oy, oz + scale * 0.6),  # Bottom tip
-                    (ox, oy, oz - scale * 0.2),          # Infill
+                    (ox - scale * 1.2, oy, oz + scale * 0.5),
+                    (ox - scale * 1.2, oy, oz - scale * 0.5),
+                    (ox - scale * 0.2, oy, oz - scale * 0.9),
+                    (ox + scale * 0.8, oy, oz - scale * 0.9),
+                    (ox + scale * 1.5, oy, oz - scale * 0.1),
+                    (ox + scale * 1.5, oy, oz + scale * 0.9),
                 ]
             else:  # U
                 slots = [
@@ -139,12 +139,12 @@ class SpatialGeometryEngine:
         elif char == "H":
             # 2 vertical pillars spanned by horizontal crossbar
             slots = [
-                (ox - scale, oy, oz - scale * 0.7),  # Left pillar top
-                (ox + scale, oy, oz - scale * 0.7),  # Left pillar bottom
-                (ox, oy, oz - scale * 0.7),          # Left pillar mid
+                (ox - scale, oy, oz - scale),        # Left pillar top
+                (ox, oy, oz - scale),                # Left pillar mid
+                (ox + scale, oy, oz - scale),        # Left pillar bottom
                 (ox, oy, oz),                        # Crossbar center
-                (ox - scale, oy, oz + scale * 0.7),  # Right pillar top
-                (ox + scale, oy, oz + scale * 0.7),  # Right pillar bottom
+                (ox - scale, oy, oz + scale),        # Right pillar top
+                (ox + scale, oy, oz + scale),        # Right pillar bottom
             ]
 
         elif char in ("O", "0"):
@@ -152,14 +152,14 @@ class SpatialGeometryEngine:
             slots = cls.get_shape_slots("circle", num_blocks=6, origin=origin, scale=scale)
 
         elif char == "V":
-            # Diagonal converging lines
+            # Diagonal converging lines with clean cube spacing
             slots = [
-                (ox - scale * 1.2, oy, oz - scale * 1.0),
-                (ox - scale * 0.2, oy, oz - scale * 0.5),
-                (ox + scale * 1.0, oy, oz),
-                (ox - scale * 0.2, oy, oz + scale * 0.5),
-                (ox - scale * 1.2, oy, oz + scale * 1.0),
-                (ox + scale * 0.4, oy, oz),
+                (ox - scale * 1.4, oy, oz - scale * 1.1),
+                (ox - scale * 0.3, oy, oz - scale * 0.6),
+                (ox + scale * 0.8, oy, oz),
+                (ox - scale * 0.3, oy, oz + scale * 0.6),
+                (ox - scale * 1.4, oy, oz + scale * 1.1),
+                (ox - scale * 1.4, oy, oz - scale * 2.2),
             ]
 
         elif char == "X":
@@ -239,15 +239,23 @@ class SpatialGeometryEngine:
                 ))
 
         elif any(w in shape_lower for w in ("square", "box", "rectangle")):
-            # 4 corners + midpoints
-            slots = [
-                (ox - scale * 0.7, oy, oz - scale * 0.7),  # Top left
-                (ox - scale * 0.7, oy, oz + scale * 0.7),  # Top right
-                (ox + scale * 0.7, oy, oz + scale * 0.7),  # Bottom right
-                (ox + scale * 0.7, oy, oz - scale * 0.7),  # Bottom left
-                (ox - scale * 0.7, oy, oz),                # Top mid
-                (ox + scale * 0.7, oy, oz),                # Bottom mid
-            ]
+            # Non-overlapping corners & midpoints (>= 1.0*scale spacing)
+            if num_blocks <= 4:
+                slots = [
+                    (ox - scale * 0.6, oy, oz - scale * 0.6),
+                    (ox - scale * 0.6, oy, oz + scale * 0.6),
+                    (ox + scale * 0.6, oy, oz + scale * 0.6),
+                    (ox + scale * 0.6, oy, oz - scale * 0.6),
+                ]
+            else:
+                slots = [
+                    (ox - scale, oy, oz - scale),  # Top left
+                    (ox - scale, oy, oz + scale),  # Top right
+                    (ox + scale, oy, oz + scale),  # Bottom right
+                    (ox + scale, oy, oz - scale),  # Bottom left
+                    (ox - scale, oy, oz),          # Top mid
+                    (ox + scale, oy, oz),          # Bottom mid
+                ]
 
         elif any(w in shape_lower for w in ("diamond", "rhombus")):
             # Diamond layout
@@ -271,6 +279,36 @@ class SpatialGeometryEngine:
                     oz + r * math.sin(angle)
                 ))
 
+        elif any(w in shape_lower for w in ("spiral", "helix")):
+            for i in range(num_blocks):
+                angle = i * (math.pi * 0.55)
+                r = scale * (0.65 + 0.28 * i)
+                slots.append((ox + r * math.cos(angle), oy, oz + r * math.sin(angle)))
+
+        elif any(w in shape_lower for w in ("zigzag", "zig-zag", "zig zag", "wave")):
+            half = (num_blocks - 1) / 2.0
+            for i in range(num_blocks):
+                x_off = (scale * 0.65) if (i % 2 == 0) else (-scale * 0.65)
+                slots.append((ox + x_off, oy, oz + (i - half) * scale * 0.92))
+
+        elif "diagonal" in shape_lower:
+            half = (num_blocks - 1) / 2.0
+            for i in range(num_blocks):
+                d = (i - half) * scale * 0.78
+                slots.append((ox + d, oy, oz + d))
+
+        elif "grid" in shape_lower or "matrix" in shape_lower:
+            cols = 3 if num_blocks >= 5 else 2
+            rows = max(1, (num_blocks + cols - 1) // cols)
+            for idx in range(num_blocks):
+                r_idx = idx // cols
+                c_idx = idx % cols
+                slots.append((
+                    ox + (r_idx - (rows - 1) / 2.0) * scale * 1.05,
+                    oy,
+                    oz + (c_idx - (cols - 1) / 2.0) * scale * 1.05,
+                ))
+
         else:
             # Default straight line
             half = (num_blocks - 1) / 2.0
@@ -283,7 +321,7 @@ class SpatialGeometryEngine:
     def get_layered_structure_slots(
         cls,
         layer_counts: List[int],
-        origin: Tuple[float, float, float] = (DEFAULT_CENTER_X, BASE_SURFACE_Y, DEFAULT_CENTER_Z),
+        origin: Tuple[float, float, float] = (0.40, BASE_SURFACE_Y, DEFAULT_CENTER_Z),
         scale: float = SLOT_SPACING,
     ) -> List[Tuple[float, float, float]]:
         """
@@ -377,6 +415,196 @@ class SpatialGeometryEngine:
                 ordered_blocks.append(b_id)
 
         return slots, ordered_blocks
+
+    @classmethod
+    def get_staircase_slots(
+        cls,
+        num_blocks: int = 6,
+        origin: Tuple[float, float, float] = (DEFAULT_CENTER_X, BASE_SURFACE_Y, -0.06),
+        scale: float = SLOT_SPACING,
+    ) -> List[Tuple[float, float, float]]:
+        """
+        Synthesizes stepped staircase columns (bottom-up per step) with clean X/Z clearance.
+        E.g. 6 blocks -> 3-column staircase (1, 2, 3 height), 3 blocks -> (1, 2).
+        """
+        ox, oy, oz = origin
+        if num_blocks <= 1:
+            return [clamp_to_reach(ox, oy, oz)]
+        if num_blocks == 2:
+            heights = [1, 1]
+        elif num_blocks == 3:
+            heights = [1, 2]
+        elif num_blocks == 4:
+            heights = [1, 2, 1]
+        elif num_blocks == 5:
+            heights = [1, 2, 2]
+        else:
+            heights = [1, 2, 3]
+
+        slots: List[Tuple[float, float, float]] = []
+        max_h = max(heights)
+        # Synthesize layer-by-layer (bottom tier first so supports always precede upper steps)
+        for layer in range(max_h):
+            y = oy + layer * CUBE_SIZE
+            for col_idx, col_h in enumerate(heights):
+                if layer < col_h:
+                    cz = oz + col_idx * (scale * 1.05)
+                    slots.append(clamp_to_reach(ox, y, cz))
+        return slots[:num_blocks]
+
+    @classmethod
+    def resolve_relative_placement(
+        cls,
+        instruction: str,
+        current_blocks: List[Any],
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Resolves relative spatial instructions against live anchor block poses:
+        - 'put red on top of green' / 'stack blue onto yellow'
+        - 'place orange next to / beside / left of / right of / in front of / behind cyan'
+        - 'place magenta between yellow and green'
+        Returns dict with subject_id, anchor_ids, relation, target_slot, or None if not relative.
+        """
+        cmd = (instruction or "").lower().strip()
+        if not cmd:
+            return None
+        if any(w in cmd for w in ("tower", "pyramid", "layer", "tier", "structure", "wall", "distinct", "target pad", "target zone", "landing pad")):
+            return None
+
+        color_tokens = [
+            ("crimson", "block_magenta"), ("magenta", "block_magenta"), ("red", "block_magenta"),
+            ("light blue", "block_cyan"), ("cobalt", "block_cyan"), ("cyan", "block_cyan"), ("blue", "block_cyan"),
+            ("yellow", "block_yellow"), ("gold", "block_yellow"),
+            ("emerald", "block_emerald"), ("green", "block_emerald"),
+            ("orange", "block_orange"),
+            ("purple", "block_purple"), ("violet", "block_purple"),
+        ]
+
+        mentions: List[Tuple[int, int, str]] = []
+        for alias, bid in color_tokens:
+            if alias == "green" and any(p in cmd for p in ("green pad", "green target", "green zone")):
+                continue
+            for m in re.finditer(rf"\b{re.escape(alias)}\b", cmd):
+                if not any(prev_start <= m.start() < prev_end for prev_start, prev_end, _ in mentions):
+                    mentions.append((m.start(), m.end(), bid))
+        mentions.sort(key=lambda x: x[0])
+
+        ordered_ids: List[str] = []
+        for _, _, bid in mentions:
+            if bid not in ordered_ids:
+                ordered_ids.append(bid)
+
+        if len(ordered_ids) < 2:
+            return None
+
+        rel_pat = (
+            r"\b(on\s+top\s+of|onto|on\s+to|above|atop|between|to\s+the\s+left\s+of|left\s+of|"
+            r"to\s+the\s+right\s+of|right\s+of|in\s+front\s+of|behind|back\s+of|next\s+to|beside|adjacent\s+to|near|alongside|by)\b"
+        )
+        rel_match = re.search(rel_pat, cmd)
+        if not rel_match:
+            return None
+        # Ensure at least one anchor block color appears AFTER the spatial relation preposition
+        if not any(m_start > rel_match.start() for m_start, _, _ in mentions):
+            return None
+
+        rel_top = bool(re.search(r"\b(on\s+top\s+of|onto|on\s+to|above|atop)\b", cmd))
+        rel_between = "between" in cmd and len(ordered_ids) >= 3
+        rel_left = bool(re.search(r"\bto\s+the\s+left\s+of|\bleft\s+of\b", cmd))
+        rel_right = bool(re.search(r"\bto\s+the\s+right\s+of|\bright\s+of\b", cmd))
+        rel_front = bool(re.search(r"\bin\s+front\s+of|\bnearer\s+than|\bbefore\b", cmd))
+        rel_behind = bool(re.search(r"\bbehind\b|\bback\s+of\b", cmd))
+        rel_beside = bool(re.search(r"\b(next\s+to|beside|adjacent\s+to|near|alongside|by)\b", cmd))
+
+        if not (rel_top or rel_between or rel_left or rel_right or rel_front or rel_behind or rel_beside):
+            return None
+
+        pos_map: Dict[str, Tuple[float, float, float]] = {}
+        for b in current_blocks:
+            bid = b.id if hasattr(b, "id") else b.get("id")
+            pos = b.position if hasattr(b, "position") else b.get("position", (0.0, 0.0, 0.0))
+            if bid:
+                pos_map[bid] = (float(pos[0]), float(pos[1]), float(pos[2]))
+
+        subject_id = ordered_ids[0]
+        anchor_id = ordered_ids[1]
+        if subject_id not in pos_map or anchor_id not in pos_map:
+            return None
+
+        ax, ay, az = pos_map[anchor_id]
+        y0 = TABLE_TOP_Y + CUBE_HALF
+        step_sep = CUBE_SIZE + 0.015  # 70mm safe side-by-side separation for jaws
+
+        if rel_between:
+            anchor2_id = ordered_ids[2]
+            if anchor2_id in pos_map:
+                bx, by, bz = pos_map[anchor2_id]
+                raw_slot = ((ax + bx) * 0.5, y0, (az + bz) * 0.5)
+                target_slot = clamp_to_reach(*raw_slot)
+                return {
+                    "subject_id": subject_id,
+                    "anchor_ids": [anchor_id, anchor2_id],
+                    "relation": "between",
+                    "target_slot": target_slot,
+                }
+
+        if rel_top:
+            target_slot = clamp_to_reach(ax, ay + CUBE_SIZE, az)
+            # Keep exact XZ of anchor even near boundary if reachable
+            target_slot = (ax, ay + CUBE_SIZE, az)
+            return {
+                "subject_id": subject_id,
+                "anchor_ids": [anchor_id],
+                "relation": "on_top",
+                "target_slot": target_slot,
+            }
+
+        # Lateral directional offset around anchor
+        cand_offsets: List[Tuple[float, float, str]] = []
+        if rel_left:
+            cand_offsets = [(0.0, -step_sep, "left_of"), (0.0, step_sep, "right_of")]
+        elif rel_right:
+            cand_offsets = [(0.0, step_sep, "right_of"), (0.0, -step_sep, "left_of")]
+        elif rel_front:
+            cand_offsets = [(step_sep, 0.0, "in_front_of"), (-step_sep, 0.0, "behind")]
+        elif rel_behind:
+            cand_offsets = [(-step_sep, 0.0, "behind"), (step_sep, 0.0, "in_front_of")]
+        else:
+            cand_offsets = [
+                (0.0, step_sep, "next_to"),
+                (0.0, -step_sep, "next_to"),
+                (step_sep, 0.0, "next_to"),
+                (-step_sep, 0.0, "next_to"),
+            ]
+
+        chosen_slot = None
+        chosen_rel = cand_offsets[0][2]
+        for dx, dz, rel_name in cand_offsets:
+            cx, cy, cz = clamp_to_reach(ax + dx, y0, az + dz)
+            if math.hypot(cx - ax, cz - az) < CUBE_SIZE + 0.004:
+                continue
+            blocked = any(
+                bid not in (subject_id, anchor_id)
+                and abs(p[1] - y0) < CUBE_SIZE
+                and math.hypot(p[0] - cx, p[2] - cz) < CUBE_SIZE + 0.008
+                for bid, p in pos_map.items()
+            )
+            if not blocked:
+                chosen_slot = (cx, y0, cz)
+                chosen_rel = rel_name
+                break
+
+        if chosen_slot is None:
+            dx, dz, chosen_rel = cand_offsets[0]
+            cx, cy, cz = clamp_to_reach(ax + dx, y0, az + dz)
+            chosen_slot = (cx, y0, cz)
+
+        return {
+            "subject_id": subject_id,
+            "anchor_ids": [anchor_id],
+            "relation": chosen_rel,
+            "target_slot": chosen_slot,
+        }
 
 
 def parse_multi_layer_spec(instruction: str) -> Optional[List[int]]:

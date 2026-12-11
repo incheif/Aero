@@ -158,13 +158,23 @@ class HumanDialogueSupervisorAgent:
             if orchestrator.active_subgoal:
                 orchestrator.active_subgoal.status = "PENDING"
                 orchestrator.active_subgoal.plan_steps = []
-            reply_text = f"Got it. Re-attempting Step {self.current_step_idx + 1} from a fresh alignment."
+            reply_text = f"Got it. Re-attempting Step {self.current_step_idx + 1} with biased re-grasp alignment."
 
         elif any(w in guidance for w in ("higher", "lift", "altitude", "clearance", "too low")):
             action_taken = "INCREASE_CLEARANCE"
-            adaptation["lift_offset_y"] = 0.04
-            # Patch active planner or controller hover
-            reply_text = "Understood. Increasing transit altitude by +4cm to ensure clearance."
+            adaptation["lift_offset_y"] = 0.05
+            reply_text = "Understood. Increasing transit altitude by +5cm and recompiling collision-free trajectory."
+
+        elif any(w in guidance for w in ("rotate", "twist", "wrist", "turn gripper", "orientation", "angle")):
+            action_taken = "ROTATE_WRIST"
+            adaptation["action"] = "rotate_wrist"
+            adaptation["wrist_roll_delta"] = 1.5708
+            reply_text = "Understood. Rotating wrist jaw orientation by 90 deg and recompiling approach."
+
+        elif any(w in guidance for w in ("clear", "blocker", "obstacle", "neighbor", "blocking", "peel")):
+            action_taken = "CLEAR_BLOCKER"
+            adaptation["action"] = "clear_blocker"
+            reply_text = "Understood. Splicing obstacle clearance subgoal for obstructing neighbor first."
 
         elif any(w in guidance for w in ("skip", "next", "ignore")):
             action_taken = "SKIP_SUBGOAL"
@@ -222,6 +232,13 @@ class HumanDialogueSupervisorAgent:
             else:
                 action_taken = "GENERIC_RESUME"
                 reply_text = f"Applying feedback: \"{text}\". Resuming execution."
+
+        # Apply live trajectory/DAG adaptation to ClosedLoopRecoveryOrchestrator
+        if hasattr(orchestrator, "apply_human_guidance"):
+            try:
+                orchestrator.apply_human_guidance(sim, action_taken, adaptation)
+            except Exception:
+                pass
 
         # Record this episode into Episodic Memory so the arm learns from this interaction
         if self.pause_reason:

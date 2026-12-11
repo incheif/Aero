@@ -54,3 +54,6 @@ ros2_ws/log/
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+# Runtime learned RL policy table
+models/rl_policy.json

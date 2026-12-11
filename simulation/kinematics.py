@@ -207,6 +207,7 @@ def solve_ik(
     tolerance: float = 0.008,
     target_yaw: Optional[float] = None,
     wrist_roll: Optional[float] = None,
+    compute_manip: bool = True,
 ) -> IKResult:
     """
     Rigorous Inverse Kinematics solver with explicit feasibility validation.
@@ -322,7 +323,7 @@ def solve_ik(
         if not success and status == "FEASIBLE" and pos_err > tolerance:
             status = "RESIDUAL_EXCEEDED"
 
-        manip = compute_manipulability(joints)
+        manip = compute_manipulability(joints) if compute_manip else 1.0
 
         candidate_res = IKResult(
             success=success,
@@ -352,6 +353,7 @@ def inverse_kinematics(
     candidate_pitches: Optional[List[float]] = None,
     target_yaw: Optional[float] = None,
     wrist_roll: Optional[float] = None,
+    compute_manip: bool = True,
 ) -> JointDictionary:
     """
     Inverse Kinematics interface.
@@ -364,5 +366,6 @@ def inverse_kinematics(
         candidate_pitches=candidate_pitches,
         target_yaw=target_yaw,
         wrist_roll=wrist_roll,
+        compute_manip=compute_manip,
     )
     return JointDictionary(res.joints, result=res)

@@ -167,6 +167,7 @@ class TrajectoryController:
             gripper=desired_gripper,
             candidate_pitches=candidates,
             wrist_roll=desired_roll,
+            compute_manip=False,
         )
 
         # Distance from actual current TCP to final step target

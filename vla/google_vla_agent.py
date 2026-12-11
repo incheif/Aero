@@ -244,6 +244,7 @@ class GoogleVLAAgent:
                 "source": "Google VLA Cognitive Reasoner",
                 "thought": self.latest_thought,
                 "reason": interpretation.get("reason"),
+                "interpretation": interpretation,
                 "plan": [],
                 "grounding": [],
                 "cost_summary": self.cost_tracker.to_dict(),
@@ -261,6 +262,7 @@ class GoogleVLAAgent:
                 "action_type": "COLORSEEK",
                 "source": "ColorSeek Visual Servoing",
                 "thought": self.latest_thought,
+                "interpretation": interpretation,
                 "plan": [],
                 "grounding": [],
                 "cost_summary": self.cost_tracker.to_dict(),
@@ -281,6 +283,7 @@ class GoogleVLAAgent:
                 "action_type": "GESTURE",
                 "source": "Google VLA Gesture Controller",
                 "thought": self.latest_thought,
+                "interpretation": interpretation,
                 "plan": self.active_plan,
                 "grounding": [],
                 "cost_summary": self.cost_tracker.to_dict(),
@@ -424,7 +427,20 @@ Output a JSON object ONLY with the following schema:
                     elif clr in color_to_id and color_to_id[clr] not in grounded_seq:
                         grounded_seq.append(color_to_id[clr])
 
-            if interpretation and interpretation.get("action_type") in ("STACK_DUAL_TOWERS", "STACK_MULTI_TOWERS", "BUILD_PYRAMID", "BLOCK_TRAIN", "SWEEP_TRAJECTORY"):
+            if interpretation and interpretation.get("action_type") in (
+                "STACK_DUAL_TOWERS",
+                "STACK_MULTI_TOWERS",
+                "STACK_DISTINCT_TOWERS",
+                "BUILD_PYRAMID",
+                "BLOCK_TRAIN",
+                "SWEEP_TRAJECTORY",
+                "BUILD_LETTER",
+                "BUILD_SHAPE",
+                "SPATIAL_SORT",
+                "RELATIVE_PLACE",
+                "MULTI_LAYER_STRUCTURE",
+                "OPEN_ENDED_ARRANGEMENT",
+            ):
                 embedded_res = self._embedded_vla_policy(instruction, snapshot, interpretation, semantic_mapper=semantic_mapper)
                 self.active_plan = embedded_res.get("plan", [])
                 self.latest_thought = embedded_res.get("thought", "")
@@ -480,6 +496,7 @@ Output a JSON object ONLY with the following schema:
                 "source": f"Google Gemini Live Cloud ({self.model_name})",
                 "mode": "live_cloud",
                 "thought": self.latest_thought,
+                "interpretation": interpretation,
                 "grounding": self.latest_grounding,
                 "plan": self.active_plan,
                 "cost": cost_entry,
@@ -677,8 +694,9 @@ Output a JSON object ONLY with the following schema:
                     "No elevated blocks require unstacking."
                 )
 
-        # 4. Multi-Tower Distinct Assembly (2 to 5 Distinct Towers with elevated clearance)
+        # 4. Multi-Tower Distinct Assembly (2 to 5 Distinct Towers or Adjacent Staircase)
         elif action_type in ("STACK_DUAL_TOWERS", "STACK_MULTI_TOWERS", "STACK_DISTINCT_TOWERS"):
+            from vla.spatial_geometry import SpatialGeometryEngine
             towers_data = interpretation.get("tower_blocks_list")
             if not towers_data:
                 towers_data = []
@@ -687,42 +705,65 @@ Output a JSON object ONLY with the following schema:
                 if interpretation.get("tower_b_blocks"):
                     towers_data.append(interpretation.get("tower_b_blocks"))
 
-            num_towers = len(towers_data)
-            origins = get_distinct_tower_origins(num_towers)
-
-            max_constructed_y = TABLE_TOP_Y
-            tower_summaries = []
-            reserved_tower_slots = list(origins)
-
-            for t_idx, tower_blocks in enumerate(towers_data):
-                t_origin = origins[t_idx] if t_idx < len(origins) else STACK_ORIGIN
-                clearance_y = max(SAFE_HOVER_Y, max_constructed_y + 0.10)
-                tower_strs = []
-
-                for layer_idx, b_id in enumerate(tower_blocks):
-                    if b_id not in sim_blocks:
-                        continue
-                    target_y = stack_slot_y(layer_idx)
+            if interpretation.get("is_stairs"):
+                flat_blocks = [b_id for tb in towers_data for b_id in tb if b_id in sim_blocks]
+                stair_slots = SpatialGeometryEngine.get_staircase_slots(num_blocks=len(flat_blocks))
+                for idx, (b_id, slot_pos) in enumerate(zip(flat_blocks, stair_slots)):
+                    layer_idx = max(0, int(round((slot_pos[1] - (TABLE_TOP_Y + CUBE_HALF)) / CUBE_SIZE)))
                     self._append_pick_and_place_with_clearance(
                         plan,
                         grounding,
                         sim_blocks,
                         b_id,
-                        (t_origin[0], target_y, t_origin[2]),
-                        f"Tower {t_idx+1} L{layer_idx}",
+                        slot_pos,
+                        f"Stair {idx + 1} L{layer_idx}",
                         placed_ids,
-                        reserved_tower_slots,
+                        stair_slots[:idx + 1],
                         cleared_log,
-                        grounding_extra={
-                            "target_zone": f"Tower {t_idx+1} [Z={t_origin[2]:.2f}]",
-                            "target_layer": layer_idx,
-                        },
-                        min_transit_y=clearance_y,
+                        grounding_extra={"target_zone": f"Stair Step {idx + 1}", "target_layer": layer_idx, "target_coords": list(slot_pos)},
+                        min_transit_y=max(SAFE_HOVER_Y, slot_pos[1] + 0.10),
                     )
-                    tower_strs.append(f"L{layer_idx}:{sim_blocks[b_id]['name']}")
-                    max_constructed_y = max(max_constructed_y, target_y)
+                max_constructed_y = max((s[1] for s in stair_slots), default=TABLE_TOP_Y)
+                tower_summaries = [f"Staircase ({len(flat_blocks)} blocks)"]
+                num_towers = len(towers_data)
+            else:
+                num_towers = len(towers_data)
+                origins = get_distinct_tower_origins(num_towers)
 
-                tower_summaries.append(f"Tower {t_idx+1} [{t_origin[0]:.2f}, {t_origin[2]:.2f}]: {' -> '.join(tower_strs)}")
+                max_constructed_y = TABLE_TOP_Y
+                tower_summaries = []
+                reserved_tower_slots = list(origins)
+
+                for t_idx, tower_blocks in enumerate(towers_data):
+                    t_origin = origins[t_idx] if t_idx < len(origins) else STACK_ORIGIN
+                    clearance_y = max(SAFE_HOVER_Y, max_constructed_y + 0.10)
+                    tower_strs = []
+
+                    for layer_idx, b_id in enumerate(tower_blocks):
+                        if b_id not in sim_blocks:
+                            continue
+                        target_y = stack_slot_y(layer_idx)
+                        self._append_pick_and_place_with_clearance(
+                            plan,
+                            grounding,
+                            sim_blocks,
+                            b_id,
+                            (t_origin[0], target_y, t_origin[2]),
+                            f"Tower {t_idx+1} L{layer_idx}",
+                            placed_ids,
+                            reserved_tower_slots,
+                            cleared_log,
+                            grounding_extra={
+                                "target_zone": f"Tower {t_idx+1} [Z={t_origin[2]:.2f}]",
+                                "target_layer": layer_idx,
+                                "target_coords": [t_origin[0], target_y, t_origin[2]],
+                            },
+                            min_transit_y=clearance_y,
+                        )
+                        tower_strs.append(f"L{layer_idx}:{sim_blocks[b_id]['name']}")
+                        max_constructed_y = max(max_constructed_y, target_y)
+
+                    tower_summaries.append(f"Tower {t_idx+1} [{t_origin[0]:.2f}, {t_origin[2]:.2f}]: {' -> '.join(tower_strs)}")
 
             final_clearance = max(SAFE_HOVER_Y, max_constructed_y + 0.10)
             plan.append({
@@ -973,6 +1014,101 @@ Output a JSON object ONLY with the following schema:
                 "Base tier anchored to tabletop plane before placing upper tiers to guarantee physical equilibrium."
             )
 
+        # 6C. Relative Spatial Placement ('put red on top of green', 'orange next to yellow', 'between')
+        elif action_type == "RELATIVE_PLACE":
+            from vla.spatial_geometry import SpatialGeometryEngine
+            rel_res = SpatialGeometryEngine.resolve_relative_placement(instruction, list(sim_blocks.values()))
+            if rel_res and rel_res["subject_id"] in sim_blocks:
+                b_id = rel_res["subject_id"]
+                slot_pos = rel_res["target_slot"]
+                anchor_ids = rel_res.get("anchor_ids", [])
+                placed_ids.update(anchor_ids)
+                self._append_pick_and_place_with_clearance(
+                    plan,
+                    grounding,
+                    sim_blocks,
+                    b_id,
+                    slot_pos,
+                    f"Relative ({rel_res['relation']})",
+                    placed_ids,
+                    [slot_pos],
+                    cleared_log,
+                    grounding_extra={"relation": rel_res["relation"], "target_coords": list(slot_pos)},
+                )
+                plan.append({
+                    "action": "HOME",
+                    "target": (0.20, SAFE_HOVER_Y, 0.0),
+                    "gripper": 0.0,
+                    "desc": "Relative placement complete: Arm retracting to standby",
+                    "dwell_ticks": 10,
+                })
+            thought = interpretation.get("thought", "") or (
+                f"Google VLA Relative Placement: Positioning {rel_res['subject_id'] if rel_res else 'target'} on tabletop anchor coordinates."
+            )
+
+        # 6D. Open-Ended Letters, Geometric Shapes, Spatial Sorting & Novel Arrangements
+        elif action_type in ("BUILD_LETTER", "BUILD_SHAPE", "SPATIAL_SORT", "OPEN_ENDED_ARRANGEMENT"):
+            from vla.spatial_geometry import SpatialGeometryEngine
+            avail_ids = [b for b in all_block_ids if b in sim_blocks]
+            interp_targets = [b for b in interpretation.get("target_blocks", avail_ids) if b in sim_blocks]
+            blocks_to_use = interp_targets or avail_ids
+
+            if action_type == "BUILD_LETTER":
+                letter = interpretation.get("letter", "D")
+                slots = SpatialGeometryEngine.get_letter_slots(letter)
+                label_prefix = f"Letter {letter}"
+            elif action_type == "BUILD_SHAPE":
+                shape_name = interpretation.get("shape_name", "triangle")
+                slots = SpatialGeometryEngine.get_shape_slots(shape_name, num_blocks=len(blocks_to_use))
+                label_prefix = f"Shape {shape_name.capitalize()}"
+            elif action_type == "SPATIAL_SORT":
+                sort_mode = interpretation.get("sort_mode", "warm_cool")
+                warm_ids = ["block_magenta", "block_orange", "block_yellow"]
+                if sort_mode == "warm_cool":
+                    warm_grp = [b for b in avail_ids if b in warm_ids]
+                    cool_grp = [b for b in avail_ids if b not in warm_ids]
+                else:
+                    half = len(avail_ids) // 2
+                    warm_grp = avail_ids[:half]
+                    cool_grp = avail_ids[half:]
+                ordered_blocks = warm_grp + cool_grp
+                base_y = TABLE_TOP_Y + CUBE_HALF
+                left_slots = [(0.31 + (i // 2) * 0.085, base_y, -0.15 + (i % 2) * 0.08) for i in range(len(warm_grp))]
+                right_slots = [(0.31 + (i // 2) * 0.085, base_y, 0.11 + (i % 2) * 0.08) for i in range(len(cool_grp))]
+                blocks_to_use = ordered_blocks
+                slots = left_slots + right_slots
+                label_prefix = f"Sort ({sort_mode})"
+            else:
+                slots = SpatialGeometryEngine.interpret_open_ended_slots(instruction, len(blocks_to_use))
+                label_prefix = "Spatial Arrangement"
+
+            step_count = min(len(blocks_to_use), len(slots))
+            for idx in range(step_count):
+                b_id = blocks_to_use[idx]
+                slot_pos = slots[idx]
+                self._append_pick_and_place_with_clearance(
+                    plan,
+                    grounding,
+                    sim_blocks,
+                    b_id,
+                    slot_pos,
+                    f"{label_prefix} #{idx + 1}",
+                    placed_ids,
+                    slots[:step_count],
+                    cleared_log,
+                    grounding_extra={"role": f"{label_prefix} #{idx + 1}", "target_coords": list(slot_pos)},
+                )
+            plan.append({
+                "action": "HOME",
+                "target": (0.20, SAFE_HOVER_Y, 0.0),
+                "gripper": 0.0,
+                "desc": f"{label_prefix} complete: Arm retracting to standby",
+                "dwell_ticks": 10,
+            })
+            thought = interpretation.get("thought", "") or (
+                f"Google VLA Spatial Planner: Synthesized {step_count}-slot {label_prefix} geometry on tabletop."
+            )
+
         # 7. Single Tower Stacking & Specific Pick-and-Place (Strict Layer Count and Color Mapping)
         else:
             target_layers = interpretation.get("layer_count") or 6
@@ -1044,6 +1180,7 @@ Output a JSON object ONLY with the following schema:
             "source": "Google VLA Embedded Deterministic Engine",
             "mode": "embedded",
             "thought": self.latest_thought,
+            "interpretation": interpretation,
             "grounding": self.latest_grounding,
             "plan": self.active_plan,
             "cost": cost_entry,

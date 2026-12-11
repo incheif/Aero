@@ -33,6 +33,7 @@ from vla.motion_clearance import (
     find_accessible_cluster_blocker,
     find_free_staging_slot,
 )
+from vla.rl_policy_learner import RLPolicyLearner, extract_context_key
 
 
 class ClosedLoopRecoveryOrchestrator:
@@ -45,11 +46,16 @@ class ClosedLoopRecoveryOrchestrator:
         self,
         jepa_checkpoint: str = "models/hjepa_6dof_world_model.npz",
         residual_anomaly_threshold: float = 4.5,
+        episodic_memory: Optional[Any] = None,
+        rl_policy: Optional[RLPolicyLearner] = None,
+        rl_storage_path: Optional[str] = "models/rl_policy.json",
     ):
         self.planner = RecursiveDAGPlanner()
         self.executor = PrimitiveSkillExecutor()
         self.scorer = LatentActionScorer(checkpoint_path=jepa_checkpoint)
         self.anomaly_threshold = residual_anomaly_threshold
+        self.episodic_memory = episodic_memory
+        self.rl_policy = rl_policy if rl_policy is not None else RLPolicyLearner(storage_path=rl_storage_path)
 
         self.latent_residuals: List[float] = []
         self.anomaly_events: List[Dict[str, Any]] = []
@@ -79,6 +85,14 @@ class ClosedLoopRecoveryOrchestrator:
         self.replan_count_per_subgoal: Dict[str, int] = {}
         self.failed_source_blocks: set = set()
         self._step_recovery_event: Optional[str] = None
+        self.preferred_rolls_per_subgoal: Dict[str, List[float]] = {}
+        self.preferred_pitches_per_subgoal: Dict[str, List[float]] = {}
+        self.prefer_biased_per_subgoal: Dict[str, bool] = {}
+        self.rl_strategy_per_subgoal: Dict[str, Tuple[str, str]] = {}
+        self.rl_mid_recoveries_per_subgoal: Dict[str, int] = {}
+        self.rl_human_guided_per_subgoal: Dict[str, bool] = {}
+        self.pending_peel_credit: Dict[str, str] = {}
+        self.proactive_peel_checked: set = set()
 
     def _reset_recovery_state(self) -> None:
         self.stall_ticks = 0
@@ -95,6 +109,14 @@ class ClosedLoopRecoveryOrchestrator:
         self.replan_count_per_subgoal.clear()
         self.failed_source_blocks.clear()
         self._step_recovery_event = None
+        self.preferred_rolls_per_subgoal.clear()
+        self.preferred_pitches_per_subgoal.clear()
+        self.prefer_biased_per_subgoal.clear()
+        self.rl_strategy_per_subgoal.clear()
+        self.rl_mid_recoveries_per_subgoal.clear()
+        self.rl_human_guided_per_subgoal.clear()
+        self.pending_peel_credit.clear()
+        self.proactive_peel_checked.clear()
 
     @staticmethod
     def _get_subgoal_target_slot(subgoal: Subgoal) -> Optional[List[float]]:
@@ -137,7 +159,246 @@ class ClosedLoopRecoveryOrchestrator:
             disallow_pick_configs=dis_pick,
             disallow_place_configs=dis_place,
             extra_hover_offset=hover_boost,
+            preferred_rolls=self.preferred_rolls_per_subgoal.get(sg.id),
+            preferred_pitches=self.preferred_pitches_per_subgoal.get(sg.id),
+            prefer_biased_grasp=self.prefer_biased_per_subgoal.get(sg.id, False),
         )
+
+    def _apply_prior_learning_before_dispatch(self, sim: Any, sg: Subgoal, snap: Dict[str, Any]) -> Optional[Subgoal]:
+        """
+        Queries RLPolicyLearner and EpisodicMemoryAgent prior to executing `sg`.
+        Applies learned grasp/hover/roll adaptations proactively on Attempt 0, and if
+        learned policy selects `peel_neighbor_first` for a tightly clustered block,
+        splices a prerequisite CLEAR_OBSTACLE subgoal before attempting `sg`.
+        """
+        block_id = sg.parameters.get("block_id")
+        target_slot = self._get_subgoal_target_slot(sg)
+        blocks = snap.get("blocks", [])
+        blk = next((b for b in blocks if b["id"] == block_id), None) if block_id else None
+        blk_pos = tuple(blk["position"]) if blk else None
+        layer = int(sg.parameters.get("layer", 0))
+        ctx_key = extract_context_key(
+            sg.skill_type,
+            blk_pos,
+            blocks,
+            block_id,
+            layer=layer,
+            target_pos=tuple(target_slot) if target_slot else None,
+            instruction=self.planner.root_instruction,
+        )
+
+        # Incorporate episodic memory adaptation hints if available
+        memory_strategy: Optional[str] = None
+        if self.episodic_memory is not None and block_id:
+            try:
+                past = self.episodic_memory.query_experience(self.planner.root_instruction, block_id)
+                if past and isinstance(past.get("adaptation"), dict):
+                    ep_adapt = past["adaptation"]
+                    if ep_adapt.get("lift_offset_y"):
+                        self.hover_boost_per_subgoal[sg.id] = max(
+                            self.hover_boost_per_subgoal.get(sg.id, 0.0),
+                            float(ep_adapt["lift_offset_y"]),
+                        )
+                        memory_strategy = "elevated_corridor"
+                    if ep_adapt.get("action") == "rotate_wrist":
+                        memory_strategy = "perp_wrist_roll"
+                    elif ep_adapt.get("action") == "clear_blocker":
+                        memory_strategy = "peel_neighbor_first"
+            except Exception:
+                pass
+
+        strategy = self.rl_policy.select_strategy(ctx_key)
+        if strategy == "direct_steep" and memory_strategy:
+            strategy = memory_strategy
+
+        self.rl_strategy_per_subgoal[sg.id] = (ctx_key, strategy)
+        adapt = RLPolicyLearner.strategy_to_adaptation(strategy, blk_pos, blocks, block_id)
+        if adapt["hover_boost"] > self.hover_boost_per_subgoal.get(sg.id, 0.0):
+            self.hover_boost_per_subgoal[sg.id] = adapt["hover_boost"]
+        if adapt["preferred_rolls"]:
+            self.preferred_rolls_per_subgoal[sg.id] = adapt["preferred_rolls"]
+        if adapt["preferred_pitches"]:
+            self.preferred_pitches_per_subgoal[sg.id] = adapt["preferred_pitches"]
+        if adapt["prefer_biased_grasp"]:
+            self.prefer_biased_per_subgoal[sg.id] = True
+
+        # Proactive blocker peeling learned from prior stalls/HITL
+        if (
+            adapt["proactive_peel"]
+            and sg.skill_type == "DEPOSIT"
+            and sg.id not in self.proactive_peel_checked
+            and block_id
+            and blk_pos is not None
+        ):
+            self.proactive_peel_checked.add(sg.id)
+            peel = find_accessible_cluster_blocker(
+                block_id,
+                blocks,
+                attempted_blockers={block_id},
+                excluded_slots=[tuple(target_slot)] if target_slot else [],
+            )
+            if peel is not None:
+                blocker_id, staging_slot = peel
+                clear_id = f"rl_prepeel_{blocker_id}_{sg.id}"
+                if clear_id not in self.planner.subgoals:
+                    clear_sg = Subgoal(
+                        id=clear_id,
+                        parent_id=None,
+                        level=sg.level,
+                        skill_type="CLEAR_OBSTACLE",
+                        required_objects=[blocker_id],
+                        parameters={"block_id": blocker_id, "staging_slot": list(staging_slot)},
+                        preconditions={"block_present": True, "gripper_free": True},
+                        desired_effects={"obstacle_cleared": True},
+                        dependencies=[],
+                        description=f"Learned RL pre-peel: clear {blocker_id} before grasping clustered {block_id}",
+                    )
+                    self.planner.splice_recovery_subgoal(sg.id, clear_sg)
+                    self.rl_strategy_per_subgoal[clear_id] = (ctx_key, "peel_neighbor_first")
+                    return clear_sg
+        return None
+
+    def _record_rl_outcome(self, sg: Subgoal, success: bool, ticks: int) -> None:
+        if success and sg.id in self.pending_peel_credit:
+            orig_ctx = self.pending_peel_credit.pop(sg.id)
+            peel_reward = RLPolicyLearner.compute_subgoal_reward(success=True, ticks=ticks, mid_recoveries=0, retries=0)
+            self.rl_policy.update(orig_ctx, "peel_neighbor_first", reward=peel_reward, ticks=ticks, success=True)
+        info = self.rl_strategy_per_subgoal.get(sg.id)
+        if not info:
+            return
+        ctx_key, strat = info
+        mid_recs = self.rl_mid_recoveries_per_subgoal.get(sg.id, 0)
+        human_g = self.rl_human_guided_per_subgoal.get(sg.id, False)
+        reward = RLPolicyLearner.compute_subgoal_reward(
+            success=success,
+            ticks=ticks,
+            mid_recoveries=mid_recs,
+            retries=sg.retry_count,
+            human_guided=human_g,
+        )
+        self.rl_policy.update(ctx_key, strat, reward=reward, ticks=ticks, success=success)
+
+    def get_canonical_task_mapping(self) -> Tuple[List[str], Dict[str, List[float]]]:
+        """Returns ordered task block IDs and slot targets from the active Subgoal DAG."""
+        task_blocks: List[str] = []
+        task_targets: Dict[str, List[float]] = {}
+        for sg in self.planner.subgoals.values():
+            if sg.skill_type not in ("DEPOSIT", "PICK_AND_PLACE"):
+                continue
+            bid = sg.parameters.get("block_id")
+            slot = self._get_subgoal_target_slot(sg)
+            if bid and slot:
+                if bid not in task_blocks:
+                    task_blocks.append(bid)
+                task_targets[bid] = [float(slot[0]), float(slot[1]), float(slot[2])]
+        return task_blocks, task_targets
+
+    def apply_human_guidance(
+        self,
+        sim: Any,
+        action_taken: str,
+        adaptation: Optional[Dict[str, Any]] = None,
+    ) -> bool:
+        """
+        Applies live Human-in-the-Loop (HITL) guidance to the running subgoal:
+        recompiles its physical trajectory immediately and records RL feedback.
+        """
+        adaptation = adaptation or {}
+        act = str(action_taken).upper()
+        active_sg = self.active_subgoal
+        if active_sg is None:
+            ready = self.planner.get_ready_subgoals()
+            active_sg = ready[0] if ready else None
+
+        if act == "ABORT":
+            self.stop_task()
+            return False
+
+        if act == "SKIP_SUBGOAL":
+            self.executor.controller.stop()
+            if active_sg is not None:
+                self.planner.mark_completed(active_sg.id)
+                self.active_subgoal = None
+            return True
+
+        if active_sg is None:
+            return False
+
+        self.rl_human_guided_per_subgoal[active_sg.id] = True
+        old_ctx, old_strat = self.rl_strategy_per_subgoal.get(active_sg.id, ("", "direct_steep"))
+        snap = sim.get_snapshot()
+        blocks = snap.get("blocks", [])
+        bid = active_sg.parameters.get("block_id")
+        target_slot = self._get_subgoal_target_slot(active_sg)
+
+        if act == "INCREASE_CLEARANCE":
+            boost = float(adaptation.get("lift_offset_y", 0.05))
+            self.hover_boost_per_subgoal[active_sg.id] = min(
+                0.16, self.hover_boost_per_subgoal.get(active_sg.id, 0.0) + boost
+            )
+            if old_ctx:
+                self.rl_policy.record_human_demonstration(old_ctx, "LIFT_HIGHER", superseded_strategy=old_strat)
+                self.rl_strategy_per_subgoal[active_sg.id] = (old_ctx, "elevated_corridor")
+        elif act == "ROTATE_WRIST":
+            cur_roll = float(snap["joints"].get("wristRoll", 0.0))
+            delta = float(adaptation.get("wrist_roll_delta", math.pi * 0.5))
+            new_roll = math.atan2(math.sin(cur_roll + delta), math.cos(cur_roll + delta))
+            self.preferred_rolls_per_subgoal[active_sg.id] = [new_roll, -new_roll, cur_roll]
+            if old_ctx:
+                self.rl_policy.record_human_demonstration(old_ctx, "ROTATE_WRIST", superseded_strategy=old_strat)
+                self.rl_strategy_per_subgoal[active_sg.id] = (old_ctx, "perp_wrist_roll")
+        elif act == "CLEAR_BLOCKER" and bid:
+            peel = find_accessible_cluster_blocker(
+                bid,
+                blocks,
+                attempted_blockers={bid},
+                excluded_slots=[tuple(target_slot)] if target_slot else [],
+            )
+            if peel is not None:
+                blocker_id, clear_slot = peel
+                clear_id = f"hitl_clear_{blocker_id}_{self.tick_counter}"
+                clear_sg = Subgoal(
+                    id=clear_id,
+                    parent_id=None,
+                    level=active_sg.level,
+                    skill_type="CLEAR_OBSTACLE",
+                    required_objects=[blocker_id],
+                    parameters={"block_id": blocker_id, "staging_slot": list(clear_slot)},
+                    preconditions={"block_present": True, "gripper_free": True},
+                    desired_effects={"obstacle_cleared": True},
+                    dependencies=[],
+                    description=f"HITL requested clearance of {blocker_id} before {active_sg.id}",
+                )
+                self.planner.splice_recovery_subgoal(active_sg.id, clear_sg)
+                self.active_subgoal = clear_sg
+                self.planner.mark_active(clear_sg.id)
+                if old_ctx:
+                    self.rl_policy.record_human_demonstration(old_ctx, "CLEAR_BLOCKER", superseded_strategy=old_strat)
+                    self.pending_peel_credit[clear_id] = old_ctx
+                plan_steps = self._compile_subgoal_plan(sim, clear_sg)
+                if plan_steps:
+                    self.executor.controller.load_plan(plan_steps)
+                return True
+        elif act == "SWAP_TARGET_ENTITY" and adaptation.get("new_entity"):
+            new_bid = adaptation["new_entity"]
+            active_sg.parameters["block_id"] = new_bid
+            active_sg.entity = new_bid
+            active_sg.description = f"HITL swapped target to {new_bid}"
+        elif act == "RETRY_STEP":
+            self.prefer_biased_per_subgoal[active_sg.id] = True
+            self.replan_count_per_subgoal[active_sg.id] = 0
+            if old_ctx:
+                self.rl_policy.record_human_demonstration(old_ctx, "RETRY_BIASED", superseded_strategy=old_strat)
+                self.rl_strategy_per_subgoal[active_sg.id] = (old_ctx, "biased_offset")
+
+        # Live recompile & reload controller trajectory so guidance takes effect on current hardware step
+        self.active_subgoal = active_sg
+        self.planner.mark_active(active_sg.id)
+        self._reset_step_stall_window()
+        plan_steps = self._compile_subgoal_plan(sim, active_sg)
+        if plan_steps:
+            self.executor.controller.load_plan(plan_steps)
+        return True
 
     def _is_color_locked(self, block_id: str) -> bool:
         inst = (self.planner.root_instruction or "").lower()
@@ -199,7 +460,7 @@ class ClosedLoopRecoveryOrchestrator:
         return (
             self.stall_ticks >= 32
             or self.wp_ticks > (dwell + 70)
-            or self.subgoal_active_ticks >= 360
+            or self.subgoal_active_ticks >= 540
         )
 
     def _reset_step_stall_window(self) -> None:
@@ -220,16 +481,41 @@ class ClosedLoopRecoveryOrchestrator:
             return False, False, "Mid-task recovery limit reached"
 
         self.mid_recovery_count += 1
+        self.rl_mid_recoveries_per_subgoal[active_sg.id] = self.rl_mid_recoveries_per_subgoal.get(active_sg.id, 0) + 1
+        stalled_ticks = max(1, self.subgoal_active_ticks)
+        # Penalize whichever strategy stalled right before trying recovery
+        if active_sg.id in self.rl_strategy_per_subgoal:
+            f_ctx, f_strat = self.rl_strategy_per_subgoal[active_sg.id]
+            self.rl_policy.update(f_ctx, f_strat, reward=-0.75, ticks=stalled_ticks, success=False, persist=False)
         self._reset_step_stall_window()
 
         diag = diagnose_runtime_stall(sim)
         curr_snap = sim.get_snapshot()
         blocks = curr_snap["blocks"]
         grasped_id = diag.get("grasped_block_id")
-        blocker_id = diag.get("blocker_id")
-        part_name = diag.get("part_name") or "link"
         block_id = active_sg.parameters.get("block_id")
         target_slot = self._get_subgoal_target_slot(active_sg)
+        raw_blocker_id = diag.get("blocker_id")
+        diag_margin = float(diag.get("margin", 1.0))
+        # Ignore far non-colliding blocks (>2.5cm margin) when classifying runtime obstacles
+        blocker_id = raw_blocker_id if (raw_blocker_id and diag_margin < 0.025) else None
+        # Also detect an ungrasped block physically occupying the target slot even if hover hasn't touched yet
+        slot_occupant: Optional[str] = None
+        if target_slot:
+            for b in blocks:
+                bid_b = b.get("id")
+                if bid_b and bid_b != block_id and not b.get("is_grasped", False):
+                    bx, by, bz = b["position"]
+                    if (
+                        abs(bx - target_slot[0]) < CUBE_SIZE * 0.80
+                        and abs(bz - target_slot[2]) < CUBE_SIZE * 0.80
+                        and abs(by - target_slot[1]) < CUBE_SIZE * 0.85
+                    ):
+                        slot_occupant = bid_b
+                        break
+        if blocker_id is None and slot_occupant is not None:
+            blocker_id = slot_occupant
+        part_name = diag.get("part_name") or "link"
 
         ctrl = self.executor.controller
         cur_idx = getattr(ctrl, "step_idx", -1)
@@ -252,13 +538,18 @@ class ClosedLoopRecoveryOrchestrator:
         replans = self.replan_count_per_subgoal.get(active_sg.id, 0)
         attempted = self.attempted_blockers_per_subgoal.setdefault(active_sg.id, set())
 
-        # Step A: First try alternate grasp/place orientation + elevated hover detour (up to 2 quick replans)
-        self.hover_boost_per_subgoal[active_sg.id] = min(0.14, self.hover_boost_per_subgoal.get(active_sg.id, 0.0) + 0.04)
-        if replans < 2 and (blocker_id is None or blocker_id == block_id or replans == 0):
+        # Step A: First try alternate grasp/place orientation + elevated hover detour (skip if destination slot itself is blocked!)
+        if slot_occupant is None:
+            self.hover_boost_per_subgoal[active_sg.id] = min(0.10, self.hover_boost_per_subgoal.get(active_sg.id, 0.0) + 0.04)
+        if replans < 2 and slot_occupant is None and (blocker_id is None or blocker_id == block_id or replans == 0):
             plan_steps = self._compile_subgoal_plan(sim, active_sg)
             if plan_steps:
                 self.replan_count_per_subgoal[active_sg.id] = replans + 1
                 self.executor.controller.load_plan(plan_steps)
+                if active_sg.id in self.rl_strategy_per_subgoal:
+                    r_ctx, _ = self.rl_strategy_per_subgoal[active_sg.id]
+                    new_strat = "elevated_corridor" if self.hover_boost_per_subgoal[active_sg.id] >= 0.04 else "perp_wrist_roll"
+                    self.rl_strategy_per_subgoal[active_sg.id] = (r_ctx, new_strat)
                 reason = (
                     f"Replanned {active_sg.id} ({part_name} blocked by {blocker_id or 'corridor'}) "
                     f"with alternate orientation & +{self.hover_boost_per_subgoal[active_sg.id]*100:.0f}cm hover"
@@ -409,6 +700,10 @@ class ClosedLoopRecoveryOrchestrator:
                 self.active_subgoal = clear_sg
                 self.planner.mark_active(clear_sg.id)
                 self.replan_count_per_subgoal[active_sg.id] = 0
+                if active_sg.id in self.rl_strategy_per_subgoal:
+                    c_ctx, _ = self.rl_strategy_per_subgoal[active_sg.id]
+                    self.pending_peel_credit[clear_id] = c_ctx
+                    self.rl_strategy_per_subgoal[active_sg.id] = (c_ctx, "peel_neighbor_first")
                 plan_steps = self._compile_subgoal_plan(sim, clear_sg)
                 if plan_steps:
                     self.executor.controller.load_plan(plan_steps)
@@ -454,7 +749,14 @@ class ClosedLoopRecoveryOrchestrator:
             "action": action_desc,
         }
 
-    def start_task(self, sim: Any, instruction: str) -> bool:
+    def start_task(
+        self,
+        sim: Any,
+        instruction: str,
+        custom_slots: Optional[List[Tuple[float, float, float]]] = None,
+        preferred_block_ids: Optional[List[str]] = None,
+        interpretation: Optional[Dict[str, Any]] = None,
+    ) -> bool:
         """
         Initializes an asynchronous tick-by-tick execution of an instruction.
         Returns True if a Subgoal DAG was successfully compiled.
@@ -470,7 +772,13 @@ class ClosedLoopRecoveryOrchestrator:
         self._reset_recovery_state()
 
         snap = sim.get_snapshot()
-        subgoals = self.planner.decompose(instruction, snap["blocks"])
+        subgoals = self.planner.decompose(
+            instruction,
+            snap["blocks"],
+            custom_slots=custom_slots,
+            preferred_block_ids=preferred_block_ids,
+            interpretation=interpretation,
+        )
         if not subgoals:
             self.task_message = "Failed to compile task into Subgoal DAG"
             return False
@@ -595,6 +903,7 @@ class ClosedLoopRecoveryOrchestrator:
 
                 if subgoal_success:
                     self.planner.mark_completed(self.active_subgoal.id)
+                    self._record_rl_outcome(self.active_subgoal, True, self.subgoal_active_ticks)
                     self.subgoal_history.append({"id": self.active_subgoal.id, "status": "COMPLETED"})
                     if self.active_subgoal.parent_id and self.active_subgoal.parent_id in self.planner.subgoals:
                         p_sg = self.planner.subgoals[self.active_subgoal.parent_id]
@@ -602,6 +911,7 @@ class ClosedLoopRecoveryOrchestrator:
                             self.planner.mark_completed(p_sg.id)
                 else:
                     self.planner.mark_failed(self.active_subgoal.id, subgoal_failed_reason)
+                    self._record_rl_outcome(self.active_subgoal, False, self.subgoal_active_ticks)
                     self.subgoal_history.append({"id": self.active_subgoal.id, "status": "FAILED", "reason": subgoal_failed_reason})
                     self._splice_post_failure_recovery(sim, self.active_subgoal)
                     recovery_triggered = True
@@ -618,6 +928,9 @@ class ClosedLoopRecoveryOrchestrator:
                 self.is_task_active = False
                 self.task_success = all_done
                 self.task_message = "All subgoals completed and verified" if all_done else "Execution stalled (failed subgoals)"
+                if self.rl_policy:
+                    self.rl_policy.episode_count += 1
+                    self.rl_policy.save()
                 return {
                     "is_active": False,
                     "subgoal_desc": "Completed" if all_done else "Stalled",
@@ -629,12 +942,14 @@ class ClosedLoopRecoveryOrchestrator:
                     "recovery_reason": recovery_reason,
                 }
 
-            # 3. Dispatch next ready subgoal
-            self.active_subgoal = ready_subgoals[0]
+            # 3. Dispatch next ready subgoal with proactive RL/episodic prior lookup
+            snap = sim.get_snapshot()
+            cand_sg = ready_subgoals[0]
+            pre_sg = self._apply_prior_learning_before_dispatch(sim, cand_sg, snap)
+            self.active_subgoal = pre_sg if pre_sg is not None else cand_sg
             self.planner.mark_active(self.active_subgoal.id)
             self._reset_step_stall_window()
 
-            snap = sim.get_snapshot()
             plan_steps = self._compile_subgoal_plan(sim, self.active_subgoal)
             if not plan_steps:
                 self.planner.mark_failed(self.active_subgoal.id, "Plan compilation failed")
@@ -726,6 +1041,9 @@ class ClosedLoopRecoveryOrchestrator:
         max_total_ticks: int = 2400,
         perturbation_hook: Optional[Callable[[int, Any], None]] = None,
         telemetry_callback: Optional[Callable[[Dict[str, Any]], None]] = None,
+        custom_slots: Optional[List[Tuple[float, float, float]]] = None,
+        preferred_block_ids: Optional[List[str]] = None,
+        interpretation: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """
         Executes a high-level natural language instruction end-to-end with
@@ -738,7 +1056,13 @@ class ClosedLoopRecoveryOrchestrator:
 
         # Step 1: Initial Perception & Recursive DAG Compilation
         snap = sim.get_snapshot()
-        subgoals = self.planner.decompose(instruction, snap["blocks"])
+        subgoals = self.planner.decompose(
+            instruction,
+            snap["blocks"],
+            custom_slots=custom_slots,
+            preferred_block_ids=preferred_block_ids,
+            interpretation=interpretation,
+        )
         if not subgoals:
             return {"success": False, "message": "Failed to compile task into Subgoal DAG"}
 
@@ -751,6 +1075,9 @@ class ClosedLoopRecoveryOrchestrator:
             if not ready_subgoals:
                 has_subgoals = len(self.planner.subgoals) > 0
                 all_done = has_subgoals and all(sg.status == "COMPLETED" for sg in self.planner.subgoals.values())
+                if self.rl_policy:
+                    self.rl_policy.episode_count += 1
+                    self.rl_policy.save()
                 if all_done:
                     self.active_subgoal = None
                     return {
@@ -771,8 +1098,10 @@ class ClosedLoopRecoveryOrchestrator:
                         "anomalies_healed": len(self.anomaly_events),
                     }
 
-            # Dispatch next ready subgoal
-            active_sg = ready_subgoals[0]
+            # Dispatch next ready subgoal with proactive RL/episodic prior lookup
+            cand_sg = ready_subgoals[0]
+            pre_sg = self._apply_prior_learning_before_dispatch(sim, cand_sg, prev_snap)
+            active_sg = pre_sg if pre_sg is not None else cand_sg
             self.active_subgoal = active_sg
             self.planner.mark_active(active_sg.id)
             self._reset_step_stall_window()
@@ -792,6 +1121,7 @@ class ClosedLoopRecoveryOrchestrator:
             # Step-by-step execution with 60 Hz H-JEPA & stall monitoring
             subgoal_failed_reason = ""
             curr_snap = prev_snap
+            subgoal_start_tick = total_ticks
 
             while self.executor.controller.is_active and total_ticks < max_total_ticks:
                 total_ticks += 1
@@ -855,6 +1185,7 @@ class ClosedLoopRecoveryOrchestrator:
 
             if subgoal_success:
                 self.planner.mark_completed(active_sg.id)
+                self._record_rl_outcome(active_sg, True, max(1, total_ticks - subgoal_start_tick))
                 self.subgoal_history.append({"id": active_sg.id, "status": "COMPLETED"})
                 if active_sg.parent_id and active_sg.parent_id in self.planner.subgoals:
                     parent_sg = self.planner.subgoals[active_sg.parent_id]
@@ -862,6 +1193,7 @@ class ClosedLoopRecoveryOrchestrator:
                         self.planner.mark_completed(parent_sg.id)
             else:
                 self.planner.mark_failed(active_sg.id, subgoal_failed_reason)
+                self._record_rl_outcome(active_sg, False, max(1, total_ticks - subgoal_start_tick))
                 self.subgoal_history.append({"id": active_sg.id, "status": "FAILED", "reason": subgoal_failed_reason})
                 self._splice_post_failure_recovery(sim, active_sg)
 

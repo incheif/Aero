@@ -62,6 +62,9 @@ class PrimitiveSkillExecutor:
         disallow_pick_configs: Optional[List[Tuple[float, float]]] = None,
         disallow_place_configs: Optional[List[Tuple[float, float]]] = None,
         extra_hover_offset: float = 0.0,
+        preferred_rolls: Optional[List[float]] = None,
+        preferred_pitches: Optional[List[float]] = None,
+        prefer_biased_grasp: bool = False,
     ) -> List[Dict[str, Any]]:
         """
         Compiles a high-level Subgoal into collision-checked atomic trajectory waypoints.
@@ -104,6 +107,8 @@ class PrimitiveSkillExecutor:
                 blocks=blocks,
                 held_block_id=block_id,
                 disallow_configs=disallow_place_configs or (),
+                preferred_rolls=preferred_rolls,
+                preferred_pitches=preferred_pitches,
             )
             place_pitch = place_plan["pitch"]
             place_roll = place_plan["wrist_roll"]
@@ -175,7 +180,7 @@ class PrimitiveSkillExecutor:
                 plan.extend([
                     {"action": "PLACE", "target": [tx, place_y, tz], "gripper": 1.0, "wrist_roll": place_roll, "desc": f"Place {block_id} at slot", "dwell_ticks": 12, "candidate_pitches": place_pitches, "prefer_step_pitch": True},
                     {"action": "RELEASE", "target": [tx, place_y, tz], "gripper": 0.0, "wrist_roll": place_roll, "desc": f"Release {block_id}", "dwell_ticks": 20, "candidate_pitches": place_pitches, "prefer_step_pitch": True},
-                    {"action": "RETRACT", "target": [tx, retract_y, tz], "gripper": 0.0, "wrist_roll": place_roll, "desc": "Retract clear of stack", "dwell_ticks": 8, "candidate_pitches": place_pitches},
+                    {"action": "RETRACT", "target": [tx, retract_y, tz], "gripper": 0.0, "wrist_roll": place_roll, "desc": "Retract clear of stack", "dwell_ticks": 10, "arrival_tolerance": 0.010, "candidate_pitches": place_pitches},
                 ])
                 return plan
 
@@ -187,6 +192,9 @@ class PrimitiveSkillExecutor:
                 hover_y=SAFE_HOVER_Y + extra_hover_offset,
                 disallow_configs=disallow_pick_configs or (),
                 allow_bias=True,
+                preferred_rolls=preferred_rolls,
+                preferred_pitches=preferred_pitches,
+                prefer_biased=prefer_biased_grasp,
             )
             pick_pitch = grasp_plan["pitch"]
             pick_roll = grasp_plan["wrist_roll"]
@@ -251,7 +259,7 @@ class PrimitiveSkillExecutor:
                         "dwell_ticks": 6 if is_final else 2,
                         "arrival_tolerance": 0.018 if is_final else 0.028,
                         "candidate_pitches": self._build_pitch_list(wp_pitch, pick_pitches),
-                        "prefer_step_pitch": is_final,
+                        "prefer_step_pitch": False,
                     })
 
             # Guarantee exact hover alignment at pick_hover_y with pick_roll converged before descending
@@ -264,7 +272,7 @@ class PrimitiveSkillExecutor:
                     "desc": f"Hover above {block_id}",
                     "dwell_ticks": 4,
                     "candidate_pitches": pick_pitches,
-                    "prefer_step_pitch": True,
+                    "prefer_step_pitch": False,
                 })
             plan.append({
                 "action": "APPROACH",
@@ -333,23 +341,24 @@ class PrimitiveSkillExecutor:
                     "dwell_ticks": 4 if is_final else 2,
                     "arrival_tolerance": 0.018 if is_final else 0.028,
                     "candidate_pitches": self._build_pitch_list(wp_pitch, PLACE_PITCH_CANDIDATES),
-                    "prefer_step_pitch": is_final,
+                    "prefer_step_pitch": False,
                 })
 
-            if not transit_pts or math.dist(transit_pts[-1][0], (tx, place_hover_y, tz)) > 0.015:
+            if not transit_pts or math.dist(transit_pts[-1][0], (tx, place_hover_y, tz)) > 0.015 or abs(place_pitch - pick_pitch) > 0.35:
                 plan.append({
                     "action": "TRANSIT",
                     "target": [tx, place_hover_y, tz],
                     "gripper": 1.0,
                     "wrist_roll": place_roll,
                     "desc": f"Align {block_id} over slot",
-                    "dwell_ticks": 4,
+                    "dwell_ticks": 6,
                     "candidate_pitches": place_pitches,
+                    "prefer_step_pitch": True,
                 })
             plan.extend([
-                {"action": "PLACE", "target": [tx, place_y, tz], "gripper": 1.0, "wrist_roll": place_roll, "desc": f"Place {block_id} at slot", "dwell_ticks": 8, "candidate_pitches": place_pitches, "prefer_step_pitch": True},
-                {"action": "RELEASE", "target": [tx, place_y, tz], "gripper": 0.0, "wrist_roll": place_roll, "desc": f"Release {block_id}", "dwell_ticks": 18, "candidate_pitches": place_pitches, "prefer_step_pitch": True},
-                {"action": "RETRACT", "target": [tx, retract_y, tz], "gripper": 0.0, "wrist_roll": place_roll, "desc": "Retract to safe hover", "dwell_ticks": 4, "candidate_pitches": place_pitches},
+                {"action": "PLACE", "target": [tx, place_y, tz], "gripper": 1.0, "wrist_roll": place_roll, "desc": f"Place {block_id} at slot", "dwell_ticks": 12, "candidate_pitches": place_pitches, "prefer_step_pitch": True},
+                {"action": "RELEASE", "target": [tx, place_y, tz], "gripper": 0.0, "wrist_roll": place_roll, "desc": f"Release {block_id}", "dwell_ticks": 20, "candidate_pitches": place_pitches, "prefer_step_pitch": True},
+                {"action": "RETRACT", "target": [tx, retract_y, tz], "gripper": 0.0, "wrist_roll": place_roll, "desc": "Retract to safe hover", "dwell_ticks": 10, "arrival_tolerance": 0.010, "candidate_pitches": place_pitches},
             ])
 
         elif skill == "APPROACH_GRASP":

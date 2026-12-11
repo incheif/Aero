@@ -29,10 +29,12 @@ from simulation.constants import (
     STACK_ORIGIN_A,
     STACK_ORIGIN_B,
     SAFE_STAGING_SLOTS,
+    get_distinct_tower_origins,
     get_pyramid_slots,
     get_train_slots,
     stack_slot_y,
 )
+from vla.instruction_interpreter import parse_tower_distribution
 from vla.spatial_geometry import SpatialGeometryEngine, parse_multi_layer_spec
 from vla.motion_clearance import (
     choose_collision_free_grasp,
@@ -137,6 +139,7 @@ class RecursiveDAGPlanner:
         current_blocks: List[Dict[str, Any]],
         custom_slots: Optional[List[Tuple[float, float, float]]] = None,
         preferred_block_ids: Optional[List[str]] = None,
+        interpretation: Optional[Dict[str, Any]] = None,
     ) -> List[Subgoal]:
         """
         Recursively compiles an instruction into a Subgoal DAG.
@@ -146,16 +149,33 @@ class RecursiveDAGPlanner:
         self.clear()
         self.root_instruction = instruction
         inst_lower = instruction.lower()
+        interp = interpretation or {}
+        action_type = str(interp.get("action_type", "")).upper()
 
         slots: List[Tuple[float, float, float]] = []
         structure_type = "custom"
+        explicit_color_order = bool(preferred_block_ids)
+
+        if not preferred_block_ids and interp.get("target_blocks") and action_type in (
+            "STACK_TOWER",
+            "PICK_PLACE",
+            "BUILD_PYRAMID",
+            "BLOCK_TRAIN",
+            "MULTI_LAYER_STRUCTURE",
+            "RELATIVE_PLACE",
+        ):
+            preferred_block_ids = list(interp["target_blocks"])
 
         # Check for pure unstack / deconstruction request
-        is_unstack_command = any(w in inst_lower for w in (
-            "unstack", "dismantle", "deconstruct", "disassemble",
-            "bring down", "take down", "tear down", "unpack", "un-stack",
-            "bring the blocks down", "take the blocks down"
-        )) or bool(re.search(r"\b(?:unstack|dismantle|deconstruct)\b", inst_lower))
+        is_unstack_command = (
+            action_type == "UNSTACK_ALL"
+            or any(w in inst_lower for w in (
+                "unstack", "dismantle", "deconstruct", "disassemble",
+                "bring down", "take down", "tear down", "unpack", "un-stack",
+                "bring the blocks down", "take the blocks down"
+            ))
+            or bool(re.search(r"\b(?:unstack|dismantle|deconstruct)\b", inst_lower))
+        )
 
         if is_unstack_command:
             elevated = []
@@ -220,17 +240,105 @@ class RecursiveDAGPlanner:
             if letter_match and letter_match.group(1).lower() in ("a", "i", "to", "in"):
                 letter_match = None
 
-        multi_layers = parse_multi_layer_spec(inst_lower)
+        multi_layers = interp.get("layer_counts") if action_type == "MULTI_LAYER_STRUCTURE" else parse_multi_layer_spec(inst_lower)
+        is_stairs = bool(interp.get("is_stairs")) or any(w in inst_lower for w in ("stairs", "staircase", "stairway", "stepped columns"))
+        multi_tower_match = re.search(r"\b(2|two|3|three|4|four|5|five)\s+(?:distinct\s+|separate\s+|different\s+)?towers?\b", inst_lower)
+
+        # Available ungrasped blocks snapshot for slot resolution & assignment
+        avail_blocks: List[str] = []
+        for b in current_blocks:
+            is_grasped = b.is_grasped if hasattr(b, "is_grasped") else b.get("is_grasped", False)
+            b_id = b.id if hasattr(b, "id") else b.get("id")
+            if not is_grasped and b_id:
+                avail_blocks.append(b_id)
+
+        # Color token parsing from instruction (strictly ordered left-to-right)
+        color_aliases = [
+            ("crimson", "block_magenta"), ("ruby", "block_magenta"), ("magenta", "block_magenta"), ("red", "block_magenta"),
+            ("light blue", "block_cyan"), ("cobalt", "block_cyan"), ("cyan", "block_cyan"), ("blue", "block_cyan"),
+            ("yellow", "block_yellow"), ("gold", "block_yellow"),
+            ("emerald", "block_emerald"), ("green", "block_emerald"),
+            ("orange", "block_orange"),
+            ("purple", "block_purple"), ("violet", "block_purple"),
+            ("pink", "block_pink"),
+        ]
+        found_color_mentions: List[Tuple[int, int, str]] = []
+        for token, b_id in color_aliases:
+            if token == "green" and any(p in inst_lower for p in ("green pad", "green target", "green zone", "green circle")):
+                continue
+            for m_tok in re.finditer(rf"\b{re.escape(token)}\b", inst_lower):
+                if not any(s0 <= m_tok.start() < e0 for s0, e0, _ in found_color_mentions):
+                    found_color_mentions.append((m_tok.start(), m_tok.end(), b_id))
+        found_color_mentions.sort(key=lambda item: item[0])
+        explicit_instruction_colors: List[str] = []
+        for _, _, b_id in found_color_mentions:
+            if b_id in avail_blocks and b_id not in explicit_instruction_colors:
+                explicit_instruction_colors.append(b_id)
+        if explicit_instruction_colors:
+            explicit_color_order = True
+
+        # Detect relative placement command if not overridden by structural commands
+        rel_res = None
+        if not custom_slots and not multi_layers and not letter_match and (
+            action_type == "RELATIVE_PLACE" or not action_type
+        ):
+            rel_res = SpatialGeometryEngine.resolve_relative_placement(instruction, current_blocks)
 
         if custom_slots:
             slots = list(custom_slots)
+        elif action_type == "RELATIVE_PLACE" or rel_res is not None:
+            structure_type = "relative_place"
+            if rel_res and rel_res["subject_id"] in avail_blocks:
+                slots = [tuple(rel_res["target_slot"])]
+                preferred_block_ids = [rel_res["subject_id"]]
+                explicit_color_order = True
+            else:
+                slots = [(STACK_ORIGIN[0], TABLE_TOP_Y + CUBE_HALF, STACK_ORIGIN[2])]
+        elif action_type in ("STACK_DUAL_TOWERS", "STACK_MULTI_TOWERS", "STACK_DISTINCT_TOWERS") or is_stairs or multi_tower_match:
+            if is_stairs:
+                structure_type = "staircase"
+                dist = interp.get("distribution") if interp else None
+                stair_count = sum(dist) if dist else len(avail_blocks)
+                slots = SpatialGeometryEngine.get_staircase_slots(num_blocks=min(stair_count, len(avail_blocks)))
+                if interp.get("tower_blocks_list"):
+                    preferred_block_ids = [b for tb in interp["tower_blocks_list"] for b in tb]
+            else:
+                structure_type = "multi_towers"
+                towers_data = interp.get("tower_blocks_list")
+                if not towers_data:
+                    num_towers = int(multi_tower_match.group(1)) if (multi_tower_match and multi_tower_match.group(1).isdigit()) else {"two": 2, "three": 3, "four": 4, "five": 5}.get(multi_tower_match.group(1) if multi_tower_match else "two", 2)
+                    dist = parse_tower_distribution(inst_lower, num_towers)
+                    pool = list(explicit_instruction_colors)
+                    for bid in avail_blocks:
+                        if bid not in pool:
+                            pool.append(bid)
+                    towers_data = []
+                    c_idx = 0
+                    for cnt in dist:
+                        towers_data.append(pool[c_idx:c_idx + cnt])
+                        c_idx += cnt
+                origins = get_distinct_tower_origins(len(towers_data))
+                slots = []
+                flat_blocks: List[str] = []
+                for t_idx, tb in enumerate(towers_data):
+                    origin = origins[t_idx] if t_idx < len(origins) else STACK_ORIGIN
+                    for l_idx, b_id in enumerate(tb):
+                        if b_id in avail_blocks and b_id not in flat_blocks:
+                            slots.append((origin[0], stack_slot_y(l_idx), origin[2]))
+                            flat_blocks.append(b_id)
+                preferred_block_ids = flat_blocks
+                explicit_color_order = True
         elif multi_layers:
             structure_type = "multi_layer_structure"
             slots = SpatialGeometryEngine.get_layered_structure_slots(multi_layers)
-        elif letter_match:
-            char = letter_match.group(1).upper()
+        elif action_type == "BUILD_LETTER" or letter_match:
+            char = (interp.get("letter") or (letter_match.group(1) if letter_match else "D")).upper()
             structure_type = f"letter_{char}"
             slots = SpatialGeometryEngine.get_letter_slots(char, num_blocks=len(current_blocks))
+        elif action_type == "BUILD_SHAPE" and interp.get("shape_name"):
+            s_name = interp["shape_name"]
+            structure_type = s_name
+            slots = SpatialGeometryEngine.get_shape_slots(s_name, num_blocks=len(current_blocks))
         elif any(w in inst_lower for w in ("triangle", "triangular")):
             structure_type = "triangle"
             slots = SpatialGeometryEngine.get_shape_slots("triangle", num_blocks=len(current_blocks))
@@ -249,12 +357,28 @@ class RecursiveDAGPlanner:
         elif any(w in inst_lower for w in ("enclosure", "corral")):
             structure_type = "enclosure"
             slots = SpatialGeometryEngine.get_shape_slots("enclosure", num_blocks=len(current_blocks))
-        elif any(w in inst_lower for w in ("sort", "separate", "segregate", "divide", "partition")) and any(w in inst_lower for w in ("warm", "cool", "left", "right", "sides")):
+        elif any(w in inst_lower for w in ("spiral", "swirl")):
+            structure_type = "spiral"
+            slots = SpatialGeometryEngine.get_shape_slots("spiral", num_blocks=len(current_blocks))
+        elif any(w in inst_lower for w in ("zigzag", "zig-zag", "zig zag")):
+            structure_type = "zigzag"
+            slots = SpatialGeometryEngine.get_shape_slots("zigzag", num_blocks=len(current_blocks))
+        elif "diagonal" in inst_lower:
+            structure_type = "diagonal"
+            slots = SpatialGeometryEngine.get_shape_slots("diagonal", num_blocks=len(current_blocks))
+        elif any(w in inst_lower for w in ("grid", "matrix")):
+            structure_type = "grid"
+            slots = SpatialGeometryEngine.get_shape_slots("grid", num_blocks=len(current_blocks))
+        elif action_type == "SPATIAL_SORT" or (
+            any(w in inst_lower for w in ("sort", "separate", "segregate", "divide", "group", "partition"))
+            and any(w in inst_lower for w in ("warm", "cool", "left", "right", "sides"))
+        ):
             structure_type = "spatial_sort"
-            sort_mode = "warm_cool" if any(w in inst_lower for w in ("warm", "cool", "temperature")) else "left_right"
+            sort_mode = interp.get("sort_mode") or ("warm_cool" if any(w in inst_lower for w in ("warm", "cool", "temperature")) else "left_right")
             slots, pref_blocks = SpatialGeometryEngine.get_sorting_slots(sort_mode, current_blocks)
             if not preferred_block_ids:
                 preferred_block_ids = pref_blocks
+            explicit_color_order = True
         elif "bridge" in inst_lower or "arch" in inst_lower:
             structure_type = "arch_bridge"
             # 2 base pillars separated by 58mm (3mm air gap) spanned by a top bridging block
@@ -276,52 +400,51 @@ class RecursiveDAGPlanner:
                 (ox, y0, oz),                  # Foundation
                 (ox + CUBE_SIZE * 0.40, y1, oz),# Overhanging cantilever
             ]
-        elif "pyramid" in inst_lower:
+        elif action_type == "BUILD_PYRAMID" or "pyramid" in inst_lower:
             structure_type = "pyramid"
-            if any(k in inst_lower for k in ("6", "six")):
-                p_slots = get_pyramid_slots("6_block_stepped")
-            elif any(k in inst_lower for k in ("5", "five", "square")):
-                p_slots = get_pyramid_slots("5_block_square")
-            else:
-                p_slots = get_pyramid_slots("3_block_stepped")
+            pyr_type = interp.get("pyramid_type")
+            if not pyr_type:
+                if any(k in inst_lower for k in ("6", "six")):
+                    pyr_type = "6_block_stepped"
+                elif any(k in inst_lower for k in ("5", "five", "square")):
+                    pyr_type = "5_block_square"
+                else:
+                    pyr_type = "3_block_stepped"
+            p_slots = get_pyramid_slots(pyr_type)
             slots = [(float(s[0]), float(s[1]), float(s[2])) for s in p_slots]
-        elif any(k in inst_lower for k in ("train", "line", "row")):
+        elif action_type == "BLOCK_TRAIN" or any(k in inst_lower for k in ("train", "line", "row")):
             structure_type = "train"
-            count = 4
-            for num_word, num_val in [("one", 1), ("two", 2), ("three", 3), ("four", 4), ("five", 5), ("six", 6)]:
-                if num_word in inst_lower or str(num_val) in inst_lower:
-                    count = num_val
-                    break
+            count = len(interp["target_blocks"]) if (action_type == "BLOCK_TRAIN" and interp.get("target_blocks")) else 4
+            if not (action_type == "BLOCK_TRAIN" and interp.get("target_blocks")):
+                for num_word, num_val in [("one", 1), ("two", 2), ("three", 3), ("four", 4), ("five", 5), ("six", 6)]:
+                    if num_word in inst_lower or str(num_val) in inst_lower:
+                        count = num_val
+                        break
             t_slots = get_train_slots(num_blocks=count, origin=(0.40, TABLE_TOP_Y, 0.12))
             slots = [(float(s[0]), float(s[1]), float(s[2])) for s in t_slots]
-        elif "tower" in inst_lower or "stack" in inst_lower:
+        elif action_type in ("STACK_TOWER", "PICK_PLACE") or "tower" in inst_lower or "stack" in inst_lower:
             structure_type = "tower"
-            count = 3
-            for num_word, num_val in [("one", 1), ("two", 2), ("three", 3), ("four", 4), ("five", 5), ("six", 6)]:
-                if num_word in inst_lower or str(num_val) in inst_lower:
-                    count = num_val
-                    break
+            count = interp.get("layer_count") if interp.get("layer_count") else 3
+            if not interp.get("layer_count"):
+                for num_word, num_val in [("one", 1), ("two", 2), ("three", 3), ("four", 4), ("five", 5), ("six", 6)]:
+                    if num_word in inst_lower or str(num_val) in inst_lower:
+                        count = num_val
+                        break
             ox, oz = STACK_ORIGIN[0], STACK_ORIGIN[2]
             slots = [(ox, stack_slot_y(i), oz) for i in range(count)]
-        elif any(w in inst_lower for w in ("arrange", "pattern", "layout", "formation", "organize")) or (
+        elif action_type == "OPEN_ENDED_ARRANGEMENT" or any(w in inst_lower for w in ("arrange", "pattern", "layout", "formation", "organize")) or (
             any(w in inst_lower for w in ("place", "put"))
             and not any(w in inst_lower for w in ("pick", "pad", "target", "zone"))
             and any(w in inst_lower for w in ("all", "blocks", "cubes", "them"))
         ):
             structure_type = "open_ended_layout"
-            slots = SpatialGeometryEngine.get_shape_slots("line", num_blocks=len(current_blocks))
+            slots = SpatialGeometryEngine.interpret_open_ended_slots(instruction, len(current_blocks))
         else:
             # Default single pick-place target
             structure_type = "single_pick_place"
             slots = [(STACK_ORIGIN[0], TABLE_TOP_Y + CUBE_HALF, STACK_ORIGIN[2])]
 
         # 2. Block Assignment (color-aware and reachability checked)
-        avail_blocks = []
-        for b in current_blocks:
-            is_grasped = b.is_grasped if hasattr(b, "is_grasped") else b.get("is_grasped", False)
-            b_id = b.id if hasattr(b, "id") else b.get("id")
-            if not is_grasped and b_id:
-                avail_blocks.append(b_id)
         assigned_blocks: List[str] = []
 
         if preferred_block_ids:
@@ -329,24 +452,12 @@ class RecursiveDAGPlanner:
                 if pid in avail_blocks and pid not in assigned_blocks:
                     assigned_blocks.append(pid)
 
-        # Color token parsing from instruction
-        color_map = {
-            "magenta": "block_magenta",
-            "red": "block_magenta",
-            "cyan": "block_cyan",
-            "blue": "block_cyan",
-            "yellow": "block_yellow",
-            "green": "block_emerald",
-            "emerald": "block_emerald",
-            "orange": "block_orange",
-            "purple": "block_purple",
-            "pink": "block_pink",
-        }
-        for token, b_id in color_map.items():
-            if token in inst_lower and b_id in avail_blocks and b_id not in assigned_blocks:
+        # Ordered color tokens from instruction
+        for b_id in explicit_instruction_colors:
+            if b_id in avail_blocks and b_id not in assigned_blocks:
                 assigned_blocks.append(b_id)
 
-        # Fill remaining slots with closest available blocks
+        # Fill remaining slots with available blocks
         for b_id in avail_blocks:
             if b_id not in assigned_blocks and len(assigned_blocks) < len(slots):
                 assigned_blocks.append(b_id)
@@ -356,9 +467,50 @@ class RecursiveDAGPlanner:
         slots = slots[:req_count]
         assigned_blocks = assigned_blocks[:req_count]
 
-        # 3. Sort slots bottom-up by Y coordinate for structural stability
-        indexed_slots = list(enumerate(slots))
-        indexed_slots.sort(key=lambda item: item[1][1])
+        # 3. Sort & Optimize Slot/Block Ordering
+        # For non-color-locked 2D planar structures, vacate blocks sitting inside the target
+        # footprint FIRST and pair them greedily with their nearest unclaimed target slot.
+        # This eliminates self-blocking and lateral trapping (e.g. 'cross' around center).
+        is_planar_layout = (
+            req_count > 1
+            and not custom_slots
+            and not explicit_color_order
+            and structure_type not in ("tower", "pyramid", "train", "multi_layer_structure", "staircase", "multi_towers", "spatial_sort", "relative_place")
+            and all(s[1] <= TABLE_TOP_Y + CUBE_HALF + 0.015 for s in slots)
+        )
+        if is_planar_layout:
+            pos_lookup = {}
+            for b in current_blocks:
+                bid = b.id if hasattr(b, "id") else b.get("id")
+                bpos = b.position if hasattr(b, "position") else b.get("position", (0.0, 0.0, 0.0))
+                if bid:
+                    pos_lookup[bid] = (float(bpos[0]), float(bpos[1]), float(bpos[2]))
+
+            def _min_slot_dist(bid: str) -> float:
+                bx, _, bz = pos_lookup.get(bid, (0.0, 0.0, 0.0))
+                return min(math.hypot(bx - s[0], bz - s[2]) for s in slots)
+
+            # Blocks overlapping or near target slots move first (smallest dist to nearest slot)
+            blocks_sorted = sorted(assigned_blocks, key=_min_slot_dist)
+            unclaimed_slots = list(slots)
+            paired_slots: List[Tuple[float, float, float]] = []
+            paired_blocks: List[str] = []
+            for bid in blocks_sorted:
+                bx, _, bz = pos_lookup.get(bid, (0.0, 0.0, 0.0))
+                best_s = min(unclaimed_slots, key=lambda s: math.hypot(bx - s[0], bz - s[2]))
+                unclaimed_slots.remove(best_s)
+                paired_slots.append(best_s)
+                paired_blocks.append(bid)
+            slots = paired_slots
+            assigned_blocks = paired_blocks
+
+        # Sort slots bottom-up by Y coordinate for structural stability while pairing assigned_blocks
+        indexed_pairs = sorted(
+            enumerate(zip(slots, assigned_blocks)),
+            key=lambda item: item[1][0][1],
+        )
+        indexed_slots = [(orig_idx, pair[0]) for orig_idx, pair in indexed_pairs]
+        assigned_blocks = [pair[1] for _, pair in indexed_pairs]
 
         # 4. Synthesize Subgoals and Calculate Prerequisite Dependencies
         created_subgoals: List[Subgoal] = []
@@ -432,18 +584,21 @@ class RecursiveDAGPlanner:
                 if clear_above_id not in deps:
                     deps.append(clear_above_id)
 
-            # Prerequisite Check 2: Check if target slot is currently blocked by another ungrasped block
-            for b in current_blocks:
-                b_is_grasped = b.is_grasped if hasattr(b, "is_grasped") else b.get("is_grasped", False)
-                curr_b_id = b.id if hasattr(b, "id") else b.get("id")
-                b_pos = b.position if hasattr(b, "position") else b.get("position", (0, 0, 0))
+            # Prerequisite Check 2: Check simulated live workspace if target slot is currently occupied
+            for curr_b_id, sb in list(sim_blocks.items()):
+                b_is_grasped = sb.get("is_grasped", False)
+                bx, by, bz = sb["position"]
                 if curr_b_id != block_id and not b_is_grasped:
-                    bx, by, bz = b_pos
                     if (
                         abs(bx - target_slot[0]) < (CUBE_SIZE * 0.75)
                         and abs(bz - target_slot[2]) < (CUBE_SIZE * 0.75)
                         and by >= (target_slot[1] - CUBE_SIZE * 0.5)
                     ):
+                        if curr_b_id in moved_by_subgoal:
+                            prev_sg = moved_by_subgoal[curr_b_id]
+                            if prev_sg not in deps:
+                                deps.append(prev_sg)
+                            continue
                         # Generate Prerequisite Clearance Subgoal
                         clear_id = f"clear_obstacle_{curr_b_id}"
                         if clear_id not in self.subgoals:
@@ -514,54 +669,54 @@ class RecursiveDAGPlanner:
                                 ox, _, oz = orig_b.position if hasattr(orig_b, "position") else orig_b.get("position", (0, 0, 0))
                                 if math.hypot(ox - raw_pos[0], oz - raw_pos[2]) < 0.14:
                                     deps.append(moved_sg_id)
-                attempted_blockers: Set[str] = {block_id}
-                prev_clear_dep: Optional[str] = None
-                for peel_idx in range(2):
-                    grasp_check = choose_collision_free_grasp(
-                        tuple(sim_blocks[block_id]["position"]),
-                        list(sim_blocks.values()),
-                        block_id,
-                        allow_bias=True,
-                    )
-                    if grasp_check["ok"]:
-                        break
-                    blocker_info = find_accessible_cluster_blocker(
-                        block_id,
-                        list(sim_blocks.values()),
-                        attempted_blockers=attempted_blockers,
-                        excluded_slots=reserved_staging_slots,
-                    )
-                    if blocker_info is None:
-                        break
-                    blocker_id, staging_slot = blocker_info
-                    attempted_blockers.add(blocker_id)
-                    if blocker_id in moved_by_subgoal:
-                        continue
-                    clear_lat_id = f"clear_lateral_{blocker_id}_for_{order_idx}_{peel_idx}"
-                    if clear_lat_id not in self.subgoals:
-                        reserved_staging_slots.append(staging_slot)
-                        sim_blocks[blocker_id]["position"] = list(staging_slot)
-                        lat_deps = [prev_clear_dep] if prev_clear_dep else []
-                        lat_sg = Subgoal(
-                            id=clear_lat_id,
-                            parent_id="root_task",
-                            level=1,
-                            skill_type="CLEAR_OBSTACLE",
-                            required_objects=[blocker_id],
-                            parameters={
-                                "block_id": blocker_id,
-                                "staging_slot": list(staging_slot),
-                            },
-                            preconditions={"block_present": True, "gripper_free": True},
-                            desired_effects={"obstacle_cleared": True},
-                            dependencies=lat_deps,
-                            description=f"Clear lateral neighbor {blocker_id} obstructing grasp of {block_id}",
+                    attempted_blockers: Set[str] = {block_id}
+                    prev_clear_dep: Optional[str] = None
+                    for peel_idx in range(2):
+                        grasp_check = choose_collision_free_grasp(
+                            tuple(sim_blocks[block_id]["position"]),
+                            list(sim_blocks.values()),
+                            block_id,
+                            allow_bias=True,
                         )
-                        self.subgoals[clear_lat_id] = lat_sg
-                        created_subgoals.insert(0, lat_sg)
-                        prev_clear_dep = clear_lat_id
-                    if clear_lat_id not in deps:
-                        deps.append(clear_lat_id)
+                        if grasp_check["ok"]:
+                            break
+                        blocker_info = find_accessible_cluster_blocker(
+                            block_id,
+                            list(sim_blocks.values()),
+                            attempted_blockers=attempted_blockers,
+                            excluded_slots=reserved_staging_slots,
+                        )
+                        if blocker_info is None:
+                            break
+                        blocker_id, staging_slot = blocker_info
+                        attempted_blockers.add(blocker_id)
+                        if blocker_id in moved_by_subgoal:
+                            continue
+                        clear_lat_id = f"clear_lateral_{blocker_id}_for_{order_idx}_{peel_idx}"
+                        if clear_lat_id not in self.subgoals:
+                            reserved_staging_slots.append(staging_slot)
+                            sim_blocks[blocker_id]["position"] = list(staging_slot)
+                            lat_deps = [prev_clear_dep] if prev_clear_dep else []
+                            lat_sg = Subgoal(
+                                id=clear_lat_id,
+                                parent_id="root_task",
+                                level=1,
+                                skill_type="CLEAR_OBSTACLE",
+                                required_objects=[blocker_id],
+                                parameters={
+                                    "block_id": blocker_id,
+                                    "staging_slot": list(staging_slot),
+                                },
+                                preconditions={"block_present": True, "gripper_free": True},
+                                desired_effects={"obstacle_cleared": True},
+                                dependencies=lat_deps,
+                                description=f"Clear lateral neighbor {blocker_id} obstructing grasp of {block_id}",
+                            )
+                            self.subgoals[clear_lat_id] = lat_sg
+                            created_subgoals.insert(0, lat_sg)
+                            prev_clear_dep = clear_lat_id
+                        if clear_lat_id not in deps:
+                            deps.append(clear_lat_id)
 
             if block_id in sim_blocks:
                 sim_blocks[block_id]["position"] = list(target_slot)
