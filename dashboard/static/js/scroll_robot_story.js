@@ -514,12 +514,12 @@
           ik = solveIK(...wp_placeGreen);
           gripper = lerp(0.0, 1.0, k);
           cubeGreen.position.set(...greenStacked);
-          phaseLabel = 'Verifying 18-Tick Stability';
+          phaseLabel = 'Verifying 18 Tick Stability';
         } else {
           const k = smoothstep(0.86, 1.0, t);
           ik = solveIK(...vec3Lerp(wp_placeGreen, wp_clearGreen, k));
           cubeGreen.position.set(...greenStacked);
-          phaseLabel = '3-Layer Stack Complete';
+          phaseLabel = '3 Layer Stack Complete';
         }
       } else {
         cubeBlue.position.set(...blueStacked);
@@ -527,7 +527,7 @@
         ik = solveIK(greenStacked[0], 1.05, greenStacked[2]);
         gripper = 1.0;
         execPct = 1.0;
-        phaseLabel = '3-Layer Stack Verified';
+        phaseLabel = '3 Layer Stack Verified';
       }
 
       yawGroup.rotation.y = ik.yaw;
@@ -602,7 +602,7 @@
         slidePrompt.style.transform = `translateY(${y}px)`;
         slidePrompt.style.pointerEvents = op > 0.15 ? 'auto' : 'none';
 
-        const fullInstruction = 'Build a 3-layer tower: stack blue on red, then green on top.';
+        const fullInstruction = 'Build a 3 layer tower: stack blue on red, then green on top.';
         const typeT = Math.max(0, Math.min(1, (p - 0.24) / 0.10));
         const count = Math.floor(typeT * fullInstruction.length);
         if (instructionTypedText && op > 0.02) {
