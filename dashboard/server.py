@@ -11,12 +11,14 @@ import os
 import sys
 import io
 import re
+import json
 import asyncio
 import time
 from typing import Dict, Any, Optional, Set
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Request
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel
@@ -176,6 +178,8 @@ class UserSession:
         self.hjepa_anomaly_count: int = 0
         self.active_subgoal_desc: str = "Idle"
         self.total_subgoals_count: int = 0
+        self._ws_last_serialized: Dict[str, str] = {}
+        self._ws_was_busy: bool = False
 
         self.log_event(
             "system",
@@ -910,24 +914,34 @@ class UserSession:
 
         return snapshot
 
-    def get_telemetry_payload(self, snapshot: Dict[str, Any]) -> Dict[str, Any]:
-        payload = {
+    def get_telemetry_payload(self, snapshot: Dict[str, Any], delta_only: bool = False) -> Dict[str, Any]:
+        is_busy = bool(
+            self.controller.is_active
+            or self.orchestrator.is_task_active
+            or self.color_seek_active
+            or self.explorer.is_exploring
+            or self.manual_mode
+        )
+        ctrl = self.orchestrator.executor.controller if self.orchestrator.is_task_active else self.controller
+        payload: Dict[str, Any] = {
             "type": "telemetry",
             "session_id": self.session_id,
             "tick": snapshot["tick"],
             "fps": round(self.current_fps, 1),
             "joints": snapshot["joints"],
-            "joint_targets": snapshot["joint_targets"],
-            "arm": snapshot["arm"],
             "tcp": snapshot["tcp"],
-            "blocks": snapshot["blocks"],
             "grasped_block_id": snapshot["grasped_block_id"],
+            "is_paused": self.is_paused,
+            "manual_mode": self.manual_mode,
+        }
+
+        optional_sections: Dict[str, Any] = {
+            "blocks": snapshot["blocks"],
             "actuators": snapshot.get("actuators", {}),
-            "target_zone": snapshot["target_zone"],
             "scores": snapshot.get("scores", {}),
-            "tcp_trail": (self.orchestrator.executor.controller.tcp_trail if self.orchestrator.is_task_active else self.controller.tcp_trail)[-60:],
-            "planned_path": (self.orchestrator.executor.controller if self.orchestrator.is_task_active else self.controller).get_remaining_waypoints(snapshot["tcp"]["position"]),
-            "planned_target": (self.orchestrator.executor.controller if self.orchestrator.is_task_active else self.controller).get_final_target(),
+            "tcp_trail": (ctrl.tcp_trail[-60:] if is_busy else []),
+            "planned_path": (ctrl.get_remaining_waypoints(snapshot["tcp"]["position"]) if is_busy else []),
+            "planned_target": (ctrl.get_final_target() if is_busy else None),
             "semantic_map": self.mapper.to_dict(),
             "perception": {
                 "tracks": [t.to_dict() for t in self.tracker.tracks.values()],
@@ -962,11 +976,24 @@ class UserSession:
                 "active_subgoal": getattr(self, "active_subgoal_desc", "Idle"),
                 "subgoal_count": getattr(self, "total_subgoals_count", 0),
             },
-            "dialogue": self.supervisor.to_dict(),
-            "narrative_logs": self.narrator_agent.flush_pending(),
-            "is_paused": self.is_paused,
-            "manual_mode": self.manual_mode,
         }
+
+        if not delta_only:
+            payload["joint_targets"] = snapshot["joint_targets"]
+            payload["arm"] = snapshot["arm"]
+            payload["target_zone"] = snapshot["target_zone"]
+            payload["dialogue"] = self.supervisor.to_dict()
+            payload.update(optional_sections)
+        else:
+            for key, val in optional_sections.items():
+                encoded = json.dumps(val, separators=(",", ":"), sort_keys=False)
+                if self._ws_last_serialized.get(key) != encoded:
+                    self._ws_last_serialized[key] = encoded
+                    payload[key] = val
+
+        narratives = self.narrator_agent.flush_pending()
+        if narratives or not delta_only:
+            payload["narrative_logs"] = narratives
 
         # Send logs ONLY when new log events occur, rather than bundling recent_logs on every tick
         if self.pending_logs:
@@ -1156,8 +1183,21 @@ async def simulation_loop():
 
                     snapshot = sess.step()
                     if snapshot and sess.websockets:
-                        payload = sess.get_telemetry_payload(snapshot)
-                        await sess.broadcast_telemetry(payload)
+                        is_busy = bool(
+                            sess.controller.is_active
+                            or sess.orchestrator.is_task_active
+                            or sess.color_seek_active
+                            or sess.explorer.is_exploring
+                            or sess.manual_mode
+                        )
+                        has_urgent = bool(sess.pending_logs or sess.narrator_agent.pending_narratives)
+                        state_flipped = (is_busy != sess._ws_was_busy)
+                        sess._ws_was_busy = is_busy
+                        # Physics/H-JEPA stay at 60 Hz; broadcast WS at 20 Hz when active, 2 Hz when idle
+                        stride = 3 if is_busy else 30
+                        if has_urgent or state_flipped or (sess.sim.tick % stride == 0):
+                            payload = sess.get_telemetry_payload(snapshot, delta_only=True)
+                            await sess.broadcast_telemetry(payload)
                 except Exception as e:
                     print(f"[Simulation Error in session {sess.session_id}]: {e}")
 
@@ -1177,6 +1217,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="AERO: Agentic Execution for Robotic Operations", lifespan=lifespan)
+app.add_middleware(GZipMiddleware, minimum_size=500)
 
 # WebSocket Endpoint with Session ID Support
 @app.websocket("/ws")
@@ -1209,7 +1250,8 @@ async def websocket_endpoint(websocket: WebSocket):
         # Immediately push initial world telemetry frame so 3D blocks & joints mount synchronously in frame 0
         try:
             init_snapshot = sess.sim.get_snapshot()
-            init_payload = sess.get_telemetry_payload(init_snapshot)
+            sess._ws_last_serialized.clear()
+            init_payload = sess.get_telemetry_payload(init_snapshot, delta_only=False)
             await websocket.send_json(init_payload)
         except Exception:
             pass
@@ -1640,7 +1682,7 @@ async def serve_studio():
     studio_file = os.path.join(static_dir, "index.html")
     if os.path.exists(studio_file):
         with open(studio_file, "r", encoding="utf-8") as f:
-            return HTMLResponse(content=f.read(), headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
+            return HTMLResponse(content=f.read(), headers={"Cache-Control": "no-cache"})
     return HTMLResponse(content="<h1>Studio file not found</h1>", status_code=404)
 
 
