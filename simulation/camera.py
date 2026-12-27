@@ -123,9 +123,10 @@ def render_camera_frame(
 
         # AI Perception HUD: Draw computer vision bounding brackets
         if annotated:
-            box_pad = cube_half_px + 3
-            bx1, by1 = bu - box_pad, bv - lift - box_pad
-            bx2, by2 = bu + box_pad, bv - lift + box_pad
+            pad_x = hx_px + 3
+            pad_z = hz_px + 3
+            bx1, by1 = bu - pad_x, bv - lift - pad_z
+            bx2, by2 = bu + pad_x, bv - lift + pad_z
             bracket_len = 3
 
             bracket_col = (16, 185, 129) if is_target else (100, 116, 139)
