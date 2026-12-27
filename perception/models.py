@@ -21,6 +21,10 @@ class ObjectDetection:
     position_camera: Optional[Tuple[float, float, float]] = None
     position_base: Optional[Tuple[float, float, float]] = None # Metric (X, Y, Z) in robot base frame
     dimensions: Optional[Tuple[float, float, float]] = None     # Metric (dx, dy, dz)
+    estimated_shape: str = "cube"
+    yaw_rad: float = 0.0
+    orientation_quat: Tuple[float, float, float, float] = (0.0, 0.0, 0.0, 1.0)
+    extent_px: Optional[Tuple[float, float]] = None
     confidence: float = 0.95
     timestamp: float = 0.0
 
@@ -34,6 +38,9 @@ class ObjectDetection:
             "pixel_area": self.pixel_area,
             "position_base": [round(p, 4) for p in self.position_base] if self.position_base else None,
             "dimensions": [round(d, 4) for d in self.dimensions] if self.dimensions else None,
+            "estimated_shape": self.estimated_shape,
+            "yaw_rad": round(float(self.yaw_rad), 4),
+            "orientation_quat": [round(float(q), 4) for q in self.orientation_quat],
             "confidence": round(self.confidence, 3),
             "timestamp": self.timestamp,
         }
@@ -53,6 +60,9 @@ class TrackedObject:
     velocity: List[float] = field(default_factory=lambda: [0.0, 0.0, 0.0])
     bbox_xyxy: Tuple[int, int, int, int] = (0, 0, 0, 0)
     dimensions: Tuple[float, float, float] = (0.055, 0.055, 0.055)
+    estimated_shape: str = "cube"
+    yaw_rad: float = 0.0
+    orientation_quat: Tuple[float, float, float, float] = (0.0, 0.0, 0.0, 1.0)
     confidence: float = 0.90
     age_ticks: int = 1
     hits: int = 1
@@ -69,6 +79,9 @@ class TrackedObject:
             "velocity": [round(v, 4) for v in self.velocity],
             "bbox_xyxy": self.bbox_xyxy,
             "dimensions": [round(d, 4) for d in self.dimensions],
+            "estimated_shape": self.estimated_shape,
+            "yaw_rad": round(float(self.yaw_rad), 4),
+            "orientation_quat": [round(float(q), 4) for q in self.orientation_quat],
             "confidence": round(self.confidence, 3),
             "age_ticks": self.age_ticks,
             "hits": self.hits,

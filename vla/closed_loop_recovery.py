@@ -1057,6 +1057,7 @@ class ClosedLoopRecoveryOrchestrator:
         custom_slots: Optional[List[Tuple[float, float, float]]] = None,
         preferred_block_ids: Optional[List[str]] = None,
         interpretation: Optional[Dict[str, Any]] = None,
+        perception_pipeline: Optional[Any] = None,
     ) -> Dict[str, Any]:
         """
         Executes a high-level natural language instruction end-to-end with
@@ -1069,9 +1070,15 @@ class ClosedLoopRecoveryOrchestrator:
 
         # Step 1: Initial Perception & Recursive DAG Compilation
         snap = sim.get_snapshot()
+        planning_blocks = snap["blocks"]
+        if perception_pipeline is not None:
+            obs_bundle = perception_pipeline.observe()
+            if obs_bundle.get("planner_blocks"):
+                planning_blocks = obs_bundle["planner_blocks"]
+
         subgoals = self.planner.decompose(
             instruction,
-            snap["blocks"],
+            planning_blocks,
             custom_slots=custom_slots,
             preferred_block_ids=preferred_block_ids,
             interpretation=interpretation,

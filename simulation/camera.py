@@ -6,6 +6,7 @@ Implements CameraInterface and Sensor contracts.
 """
 
 import io
+import math
 import time
 import base64
 from typing import Dict, Any, Tuple, Optional, List
@@ -89,6 +90,14 @@ def render_camera_frame(
         shape = b.get("shape", "cube")
         # Visual elevation cue for stacked or lifted objects
         lift = int(clamp(round((pos[1] - TABLE_TOP_Y) * 35), 0, 6))
+        rot = b.get("rotation", [0.0, 0.0, 0.0, 1.0])
+        qx, qy, qz, qw = (float(v) for v in rot)
+        yaw = math.atan2(2.0 * (qw * qy + qx * qz), 1.0 - 2.0 * (qy * qy + qz * qz))
+        cos_y, sin_y = math.cos(yaw), math.sin(-yaw)
+
+        def _rot_poly(cx: float, cy: float) -> List[Tuple[float, float]]:
+            corners = [(-hx_px, -hz_px), (hx_px, -hz_px), (hx_px, hz_px), (-hx_px, hz_px)]
+            return [(cx + dx_p * cos_y - dz_p * sin_y, cy + dx_p * sin_y + dz_p * cos_y) for dx_p, dz_p in corners]
 
         # Parse hex color
         hex_c = b.get("color", "#FFFFFF").lstrip("#")
@@ -99,13 +108,13 @@ def render_camera_frame(
             if shape in ("disk", "cylinder", "sphere"):
                 draw.ellipse([bu - hx_px + 2, bv - hz_px + 2, bu + hx_px + 2, bv + hz_px + 2], fill=(18, 20, 26))
             else:
-                draw.rectangle([bu - hx_px + 2, bv - hz_px + 2, bu + hx_px + 2, bv + hz_px + 2], fill=(18, 20, 26))
+                draw.polygon(_rot_poly(bu + 2, bv + 2), fill=(18, 20, 26))
 
-        # Draw object top footprint
+        # Draw object top footprint (oriented polygon or ellipse)
         if shape in ("disk", "cylinder", "sphere"):
             draw.ellipse([bu - hx_px, bv - hz_px - lift, bu + hx_px, bv + hz_px - lift], fill=color_rgb, outline=(255, 255, 255, 120))
         else:
-            draw.rectangle([bu - hx_px, bv - hz_px - lift, bu + hx_px, bv + hz_px - lift], fill=color_rgb, outline=(255, 255, 255, 120))
+            draw.polygon(_rot_poly(bu, bv - lift), fill=color_rgb, outline=(255, 255, 255, 120))
 
         # Check if this block is the active target
         target_str = str(target_block_id).lower() if target_block_id else ""
@@ -187,18 +196,29 @@ def render_depth_frame(
         pos = b["position"]
         bu, bv = world_to_pixel(pos[0], pos[2], size)
         dims = b.get("dimensions") or (CUBE_SIZE, float(b.get("height", CUBE_SIZE)), CUBE_SIZE)
-        cube_half_px = max(2, int(round((max(float(dims[0]), float(dims[2])) / span_x) * size * 0.5)))
+        hx_px = max(2, int(round((float(dims[0]) / span_x) * size * 0.5)))
+        hz_px = max(2, int(round((float(dims[2]) / span_x) * size * 0.5)))
+        shape = b.get("shape", "cube")
         lift = int(clamp(round((pos[1] - TABLE_TOP_Y) * 35), 0, 6))
 
         top_y = pos[1] + float(dims[1]) * 0.5
         block_depth = float(max(0.1, camera_height - top_y))
 
-        v1 = max(0, bv - cube_half_px - lift)
-        v2 = min(size - 1, bv + cube_half_px - lift)
-        u1 = max(0, bu - cube_half_px)
-        u2 = min(size - 1, bu + cube_half_px)
+        mask_img = Image.new("L", (size, size), 0)
+        mask_draw = ImageDraw.Draw(mask_img)
+        if shape in ("disk", "cylinder", "sphere"):
+            mask_draw.ellipse([bu - hx_px, bv - hz_px - lift, bu + hx_px, bv + hz_px - lift], fill=255)
+        else:
+            rot = b.get("rotation", [0.0, 0.0, 0.0, 1.0])
+            qx, qy, qz, qw = (float(v) for v in rot)
+            yaw = math.atan2(2.0 * (qw * qy + qx * qz), 1.0 - 2.0 * (qy * qy + qz * qz))
+            cos_y, sin_y = math.cos(yaw), math.sin(-yaw)
+            corners = [(-hx_px, -hz_px), (hx_px, -hz_px), (hx_px, hz_px), (-hx_px, hz_px)]
+            poly = [(bu + dx_p * cos_y - dz_p * sin_y, (bv - lift) + dx_p * sin_y + dz_p * cos_y) for dx_p, dz_p in corners]
+            mask_draw.polygon(poly, fill=255)
 
-        depth[v1:v2 + 1, u1:u2 + 1] = block_depth
+        mask_arr = np.asarray(mask_img) > 0
+        depth[mask_arr] = block_depth
 
     return depth
 

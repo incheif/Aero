@@ -168,7 +168,39 @@ class BlockColorDetector:
                 g_avg = int(pix[:, 1].mean())
                 b_avg = int(pix[:, 2].mean())
 
-                conf = min(0.99, 0.90 + (area / 100.0) * 0.08)
+                # Estimate 2D orientation (PCA) & shape class from pixel cluster geometry
+                dx_c = xs_arr.astype(np.float64) - centroid_u
+                dy_c = ys_arr.astype(np.float64) - centroid_v
+                yaw_rad = 0.0
+                major_px = float(max(1, u_max - u_min + 1))
+                minor_px = float(max(1, v_max - v_min + 1))
+                if area >= 6:
+                    cov_xx = float(np.mean(dx_c * dx_c))
+                    cov_yy = float(np.mean(dy_c * dy_c))
+                    cov_xy = float(np.mean(dx_c * dy_c))
+                    yaw_rad = 0.5 * float(np.arctan2(2.0 * cov_xy, cov_xx - cov_yy))
+                    cos_a = float(np.cos(yaw_rad))
+                    sin_a = float(np.sin(yaw_rad))
+                    proj_u = dx_c * cos_a + dy_c * sin_a
+                    proj_v = -dx_c * sin_a + dy_c * cos_a
+                    span_u = float(proj_u.max() - proj_u.min() + 1.0)
+                    span_v = float(proj_v.max() - proj_v.min() + 1.0)
+                    major_px = max(span_u, span_v)
+                    minor_px = min(span_u, span_v)
+
+                aspect = major_px / max(1.0, minor_px)
+                fill_ratio = float(area) / max(1.0, major_px * minor_px)
+                if aspect >= 1.28:
+                    est_shape = "cuboid"
+                elif fill_ratio < 0.84:
+                    est_shape = "cylinder"
+                else:
+                    est_shape = "cube"
+
+                half_y = yaw_rad * 0.5
+                ori_quat = (0.0, float(np.sin(half_y)), 0.0, float(np.cos(half_y)))
+                base_conf = 0.90 if (area >= 16 and fill_ratio >= 0.65) else 0.74
+                conf = min(0.99, base_conf + min(0.08, (area / 100.0) * 0.08))
                 detections.append(
                     ObjectDetection(
                         class_name="block",
@@ -177,7 +209,11 @@ class BlockColorDetector:
                         bbox_xyxy=(u_min, v_min, u_max, v_max),
                         centroid_uv=(centroid_u, centroid_v),
                         pixel_area=area,
-                        confidence=conf,
+                        estimated_shape=est_shape,
+                        yaw_rad=float(yaw_rad),
+                        orientation_quat=ori_quat,
+                        extent_px=(float(major_px), float(minor_px)),
+                        confidence=float(conf),
                         timestamp=observation.timestamp,
                     )
                 )

@@ -36,10 +36,13 @@ class Object3DLocalizer:
             # 1. Horizontal coordinates (X, Z) on table plane
             x_m, z_m = calib.pixel_to_world(u, v)
 
-            # Estimate metric XZ extent from 2D bounding box
-            u1, v1, u2, v2 = det.bbox_xyxy
-            px_w = max(1.0, float(u2 - u1))
-            px_h = max(1.0, float(v2 - v1))
+            # Estimate metric XZ extent from oriented cluster extents or 2D bounding box
+            if det.extent_px is not None:
+                px_w, px_h = det.extent_px
+            else:
+                u1, v1, u2, v2 = det.bbox_xyxy
+                px_w = max(1.0, float(u2 - u1))
+                px_h = max(1.0, float(v2 - v1))
             dx_m = (px_w / max(1.0, float(calib.width - 1))) * (calib.bounds_x[1] - calib.bounds_x[0])
             dz_m = (px_h / max(1.0, float(calib.height - 1))) * (calib.bounds_z[1] - calib.bounds_z[0])
             dx_m = float(max(0.018, min(0.14, dx_m)))
