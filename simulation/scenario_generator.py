@@ -275,9 +275,26 @@ class DisturbanceInjector:
         if not candidates:
             return None
         target = self.rng.choice(candidates)
+        old_pos = list(target.position)
+        if hasattr(sim, "apply_external_wrench") and getattr(sim, "grasp_mode", "kinematic") == "physical":
+            fx = self.rng.uniform(-6.0, 6.0) * (self.max_impulse / 0.025)
+            fz = self.rng.uniform(-6.0, 6.0) * (self.max_impulse / 0.025)
+            ty = self.rng.uniform(-0.15, 0.15)
+            sim.apply_external_wrench(target.id, force=(fx, 0.0, fz), torque=(0.0, ty, 0.0), ticks=5)
+            evt = {
+                "tick": tick,
+                "object_id": target.id,
+                "type": "external_wrench",
+                "force": [round(fx, 3), 0.0, round(fz, 3)],
+                "torque": [0.0, round(ty, 3), 0.0],
+                "old_position": [round(v, 4) for v in old_pos],
+                "new_position": [round(v, 4) for v in old_pos],
+            }
+            self.events.append(evt)
+            return evt
+
         dx = self.rng.uniform(-self.max_impulse, self.max_impulse)
         dz = self.rng.uniform(-self.max_impulse, self.max_impulse)
-        old_pos = list(target.position)
         new_pos = [old_pos[0] + dx, old_pos[1], old_pos[2] + dz]
         if hasattr(sim, "set_block_pose"):
             sim.set_block_pose(target.id, new_pos, target.rotation)

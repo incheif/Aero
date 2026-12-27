@@ -149,10 +149,11 @@ class MujocoSimulation:
     - Drop-in compatibility with AERO telemetry and snapshot formats
     """
 
-    def __init__(self):
+    def __init__(self, grasp_mode: str = "kinematic"):
         if not MUJOCO_AVAILABLE:
             raise RuntimeError("MuJoCo is not installed. Please run `pip install mujoco`.")
 
+        self.grasp_mode: str = "physical" if grasp_mode == "physical" else "kinematic"
         self.tick: int = 0
         self.joints: Dict[str, float] = copy.deepcopy(DEFAULT_JOINTS)
         self.joint_targets: Dict[str, float] = copy.deepcopy(DEFAULT_JOINTS)
@@ -162,6 +163,8 @@ class MujocoSimulation:
         self.grasp_relative_rot: Optional[Tuple[float, float, float, float]] = None
         self.release_cooldown_ticks: int = 0
         self.last_released_id: Optional[str] = None
+        self._physical_contact_lift_ticks: Dict[str, int] = {}
+        self._pending_wrenches: Dict[str, Tuple[Tuple[float, float, float], Tuple[float, float, float], int]] = {}
 
         # Blocks tracking
         self.scenario: str = "cubes"
@@ -284,6 +287,10 @@ class MujocoSimulation:
             lines.append('    </body>')
 
         lines.append('  </worldbody>')
+        lines.append('  <actuator>')
+        lines.append('    <position name="finger_left_act" joint="finger_left_joint" kp="45" kv="4" forcerange="-18 18"/>')
+        lines.append('    <position name="finger_right_act" joint="finger_right_joint" kp="45" kv="4" forcerange="-18 18"/>')
+        lines.append('  </actuator>')
         lines.append('  <contact>')
         lines.append('    <exclude body1="pedestal" body2="base_link"/>')
         lines.append('    <exclude body1="pedestal" body2="upper_arm"/>')
@@ -296,16 +303,22 @@ class MujocoSimulation:
         self.model = mujoco.MjModel.from_xml_string(xml)
         self.data = mujoco.MjData(self.model)
 
-        # Cache block joint addresses
+        # Cache block joint & body addresses
         self.joint_indices = {}
         active_spawns = getattr(self, "custom_spawns", None) or (MIXED_SHAPE_SPAWNS if self.scenario == "mixed" else BLOCK_SPAWNS)
         for spawn in active_spawns:
             b_id = spawn["id"]
             j_id = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_JOINT, f"{b_id}_joint")
+            body_id = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_BODY, b_id)
             self.joint_indices[b_id] = {
                 "qpos_adr": self.model.jnt_qposadr[j_id],
                 "qvel_adr": self.model.jnt_dofadr[j_id],
+                "body_id": int(body_id),
             }
+        self.finger_act_ids = {
+            "finger_left_act": mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_ACTUATOR, "finger_left_act"),
+            "finger_right_act": mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_ACTUATOR, "finger_right_act"),
+        }
 
         # Cache robot arm joint addresses
         self.arm_joint_indices = {}
@@ -336,13 +349,33 @@ class MujocoSimulation:
         grip_val = clamp(self.joints.get("gripper", 0.0), 0.0, 1.0)
         # Finger slide travel range: 0 -> (JAW_MAX_SEP - JAW_MIN_SEP) * 0.5
         travel = grip_val * ((JAW_MAX_SEP - JAW_MIN_SEP) * 0.5)
-        for finger_name in ["finger_left_joint", "finger_right_joint"]:
-            if finger_name in self.arm_joint_indices:
-                adr = self.arm_joint_indices[finger_name]
-                self.data.qpos[adr["qpos_adr"]] = travel
-                self.data.qvel[adr["qvel_adr"]] = 0.0
+        if self.grasp_mode == "physical" and hasattr(self, "finger_act_ids"):
+            for act_name, act_id in self.finger_act_ids.items():
+                if act_id >= 0:
+                    self.data.ctrl[act_id] = travel
+        else:
+            for finger_name in ["finger_left_joint", "finger_right_joint"]:
+                if finger_name in self.arm_joint_indices:
+                    adr = self.arm_joint_indices[finger_name]
+                    self.data.qpos[adr["qpos_adr"]] = travel
+                    self.data.qvel[adr["qvel_adr"]] = 0.0
 
         mujoco.mj_forward(self.model, self.data)
+
+    def set_grasp_mode(self, mode: str = "kinematic"):
+        self.grasp_mode = "physical" if mode == "physical" else "kinematic"
+        self._physical_contact_lift_ticks.clear()
+
+    def apply_external_wrench(
+        self,
+        block_id: str,
+        force: Tuple[float, float, float] = (0.0, 0.0, 0.0),
+        torque: Tuple[float, float, float] = (0.0, 0.0, 0.0),
+        ticks: int = 4,
+    ):
+        """Schedules a bounded external force/torque on `block_id` resolved by MuJoCo dynamics."""
+        if block_id in self.joint_indices:
+            self._pending_wrenches[block_id] = (tuple(float(v) for v in force), tuple(float(v) for v in torque), max(1, int(ticks)))
 
     def reset_blocks(self, randomize: bool = False):
         base_spawns = getattr(self, "custom_spawns", None) or (MIXED_SHAPE_SPAWNS if self.scenario == "mixed" else BLOCK_SPAWNS)
@@ -436,6 +469,7 @@ class MujocoSimulation:
         return {
             "tick": self.tick,
             "scenario": self.scenario,
+            "grasp_mode": self.grasp_mode,
             "grasped_block_id": self.grasped_block_id,
             "objects": {bid: b.to_sim_object_state().to_privileged_dict() for bid, b in self.blocks.items()},
         }
@@ -942,7 +976,67 @@ class MujocoSimulation:
         tcp_rot = fk["tcp"]["rotation"]
         grip_val = self.joints["gripper"]
 
-        # 2. Grasp Maintenance & Lifecycle
+        # 2. Grasp Maintenance & Lifecycle (kinematic vs physical contact-based)
+        if self.grasp_mode == "physical":
+            # Apply scheduled external wrenches (forces/torques) cleanly via xfrc_applied
+            self.data.xfrc_applied[:] = 0.0
+            expired = []
+            for bid_w, (f_vec, t_vec, rem_ticks) in self._pending_wrenches.items():
+                if bid_w in self.joint_indices:
+                    body_id = self.joint_indices[bid_w]["body_id"]
+                    self.data.xfrc_applied[body_id, :3] = f_vec
+                    self.data.xfrc_applied[body_id, 3:6] = t_vec
+                if rem_ticks <= 1:
+                    expired.append(bid_w)
+                else:
+                    self._pending_wrenches[bid_w] = (f_vec, t_vec, rem_ticks - 1)
+            for bid_w in expired:
+                self._pending_wrenches.pop(bid_w, None)
+
+            # Step MuJoCo physics directly (no qpos overwrites, no velocity damping, no orientation snapping)
+            n_substeps = 4
+            for _ in range(n_substeps):
+                mujoco.mj_step(self.model, self.data)
+            self._sync_arm_to_mujoco()
+
+            contacts = self.get_contact_info()
+            contact_geoms = set()
+            for c in contacts:
+                contact_geoms.add((c["geom1"], c["geom2"]))
+                contact_geoms.add((c["geom2"], c["geom1"]))
+
+            detected_grasp = None
+            for b_id, block in self.blocks.items():
+                adr = self.joint_indices[b_id]
+                qp = adr["qpos_adr"]
+                qv = adr["qvel_adr"]
+                raw_pos = self.data.qpos[qp : qp + 3].tolist()
+                raw_quat_wxyz = self.data.qpos[qp + 3 : qp + 7].tolist()
+                raw_vel = self.data.qvel[qv : qv + 3].tolist()
+                block.position = [float(raw_pos[0]), float(raw_pos[1]), float(raw_pos[2])]
+                block.rotation = [float(raw_quat_wxyz[1]), float(raw_quat_wxyz[2]), float(raw_quat_wxyz[3]), float(raw_quat_wxyz[0])]
+                block.velocity = [float(raw_vel[0]), float(raw_vel[1]), float(raw_vel[2])]
+
+                b_geom = f"{b_id}_geom"
+                bilateral = (
+                    ("finger_left_geom", b_geom) in contact_geoms
+                    and ("finger_right_geom", b_geom) in contact_geoms
+                )
+                lifted = block.position[1] > (TABLE_TOP_Y + block.height * 0.5 + 0.008)
+                if bilateral and lifted and grip_val >= GRASP_CLOSE_THRESHOLD:
+                    cnt = self._physical_contact_lift_ticks.get(b_id, 0) + 1
+                    self._physical_contact_lift_ticks[b_id] = cnt
+                    if cnt >= 4 and detected_grasp is None:
+                        detected_grasp = b_id
+                else:
+                    self._physical_contact_lift_ticks[b_id] = 0
+                block.is_grasped = (b_id == detected_grasp)
+                block.supported_by = "gripper" if block.is_grasped else "table"
+                block.stacked_layer = 0
+
+            self.grasped_block_id = detected_grasp
+            return self.get_snapshot()
+
         if self.grasped_block_id is not None:
             grasped_block = self.blocks.get(self.grasped_block_id)
             if grasped_block is not None:
@@ -1182,6 +1276,7 @@ class MujocoSimulation:
         return {
             "tick": self.tick,
             "scenario": self.scenario,
+            "grasp_mode": self.grasp_mode,
             "joints": {k: round(v, 4) for k, v in self.joints.items()},
             "joint_targets": {k: round(v, 4) for k, v in self.joint_targets.items()},
             "arm": fk,
