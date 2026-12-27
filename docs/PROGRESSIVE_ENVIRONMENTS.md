@@ -17,7 +17,30 @@ This document describes AERO's progressive robotic manipulation environment desi
   - `PerceivedObject`: non-privileged sensory representation derived from camera/depth/tracker observations.
 - **`vla/trajectory_recorder.py`** records `(initial_observation, robot_joint_state, action, next_observation, outcome, collisions_and_failures, seed, scenario_config)` while keeping `privileged_eval_state` in a separate evaluation-only field that can be stripped (`include_privileged_eval=False`) for observation-based world-model datasets.
 
-## 3. Known Limitations & Unsupported Object Types
+## 3. Capability Status Matrix
+
+| Capability | Status | Notes |
+| --- | --- | --- |
+| Unified object representation (`ObjectGeometry`, `SimObjectState`, `PerceivedObject`) | Implemented & Tested | Separates privileged simulator state from perception outputs |
+| Level 1–3 deterministic seeded `ScenarioGenerator` | Implemented & Tested | Validates reachability, gripper span (`<= 85 mm`), and non-intersection |
+| Non-cube collision, stacking & grasp selection (`cube`, `cuboid`, `cylinder`, `disk`, `sphere`, `prism`, `pyramid`) | Implemented & Tested | Orientation-aware XZ extents and cylinder/sphere clearance |
+| Physical contact-based MuJoCo grasping mode (`grasp_mode="physical"`) | Implemented & Tested | Actuated fingers (`±18 N`), bilateral contact + lift detection, no silent fallback |
+| Force/torque disturbances (`DisturbanceInjector` + `apply_external_wrench`) | Implemented & Tested | Applied via `xfrc_applied` in physical mode |
+| Oriented RGB-D rendering & PCA orientation/shape perception | Implemented & Tested | Estimates `(dx, dy, dz)`, `yaw_rad`, `estimated_shape`, and `confidence` |
+| Non-privileged `PerceptionPipeline` planner bridge | Partially Supported | Planner consumes `track_id`s cleanly when `preferred_block_ids` are not hardcoded simulator IDs; live `/studio` still uses `sim.get_snapshot()` by default |
+| Articulated & deformable objects (Level 4) | Unsupported | Outside current scope |
+| Objects with minimum horizontal span `> 85 mm` | Unsupported (Rejected) | Flagged `graspable = False` and rejected before execution |
+
+## 4. Measured Performance (Windows Host, 6-Object Scenes)
+
+- **Pure Physics Step (`MujocoSimulation.step()`):**
+  - `kinematic` mode: `2.027 ms/tick` (Level 1, `493.25 Hz`), `1.694 ms/tick` (Level 2, `590.17 Hz`), `1.605 ms/tick` (Level 3, `623.18 Hz`).
+  - `physical` mode: `2.587 ms/tick` (Level 1, `386.48 Hz`), `4.343 ms/tick` (Level 2, `230.26 Hz`), `3.852 ms/tick` (Level 3, `259.57 Hz`).
+- **Perception Pipeline (`PerceptionPipeline.observe()`, 128×128 RGB-D + PCA + tracker):** `13.63 ms/frame` (`73.37 Hz`).
+- **Complete Closed-Loop Planning & Execution (`run_task` over 305 ticks):** `851.8 ms` total (`2.793 ms/tick`, `358.08 Hz` average without per-tick camera rendering).
+- *(Note: On battery/CPU-throttled host states, wall-clock step times were observed to degrade to `18.9–25.7 ms/tick` (`38.9–52.6 Hz`), so 60 Hz real-time operation is not guaranteed under thermal/power throttling.)*
+
+## 5. Known Limitations & Unsupported Object Types
 
 - **Unsupported Object Types:**
   - Articulated objects (hinges, drawers, doors) and deformable/cloth/fluid objects (Level 4).
