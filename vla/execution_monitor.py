@@ -141,3 +141,57 @@ class ExecutionMonitor:
                     recovery_action="ABORT_AND_REPLAN"
                 )
 
+    def monitor_object_stability(
+        self,
+        tracks: List[TrackedObject],
+        prev_tracks: List[TrackedObject],
+        active_track_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """
+        Detects rolling, slipping, tipping, and unexpected displacement from
+        consecutive perceptual TrackedObject observations (no privileged state).
+        """
+        prev_by_id = {t.track_id: t for t in prev_tracks}
+        anomalies: List[Dict[str, Any]] = []
+
+        for t in tracks:
+            prev = prev_by_id.get(t.track_id)
+            if prev is None:
+                continue
+            dx = t.position[0] - prev.position[0]
+            dy = t.position[1] - prev.position[1]
+            dz = t.position[2] - prev.position[2]
+            lat_disp = math.hypot(dx, dz)
+            spd = math.hypot(t.velocity[0], t.velocity[2]) if len(t.velocity) >= 3 else 0.0
+
+            if t.track_id == active_track_id:
+                # Slipping during lift/carry if object drops unexpectedly while active
+                if dy < -0.018:
+                    anomalies.append({
+                        "track_id": t.track_id,
+                        "event": "SLIP_DETECTED",
+                        "delta_y": round(dy, 4),
+                    })
+            else:
+                # Rolling or external disturbance on non-active objects
+                if lat_disp > 0.030 or spd > 0.12:
+                    anomalies.append({
+                        "track_id": t.track_id,
+                        "event": "ROLL_OR_DISPLACEMENT",
+                        "displacement": round(lat_disp, 4),
+                    })
+                # Tipping detected via height/dimension drop on tall objects
+                prev_h = prev.dimensions[1] if prev.dimensions else CUBE_SIZE
+                curr_h = t.dimensions[1] if t.dimensions else CUBE_SIZE
+                if (prev_h - curr_h) > 0.015 or (dy < -0.014 and prev.position[1] > TABLE_TOP_Y + CUBE_HALF):
+                    anomalies.append({
+                        "track_id": t.track_id,
+                        "event": "TIP_OR_COLLAPSE",
+                        "delta_y": round(dy, 4),
+                    })
+
+        return {
+            "stable": len(anomalies) == 0,
+            "anomalies": anomalies,
+        }
+

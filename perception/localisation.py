@@ -36,7 +36,16 @@ class Object3DLocalizer:
             # 1. Horizontal coordinates (X, Z) on table plane
             x_m, z_m = calib.pixel_to_world(u, v)
 
-            # 2. Vertical coordinate (Y)
+            # Estimate metric XZ extent from 2D bounding box
+            u1, v1, u2, v2 = det.bbox_xyxy
+            px_w = max(1.0, float(u2 - u1))
+            px_h = max(1.0, float(v2 - v1))
+            dx_m = (px_w / max(1.0, float(calib.width - 1))) * (calib.bounds_x[1] - calib.bounds_x[0])
+            dz_m = (px_h / max(1.0, float(calib.height - 1))) * (calib.bounds_z[1] - calib.bounds_z[0])
+            dx_m = float(max(0.018, min(0.14, dx_m)))
+            dz_m = float(max(0.018, min(0.14, dz_m)))
+
+            # 2. Vertical coordinate (Y) and height estimate
             if depth_map is not None:
                 iu = int(round(u))
                 iv = int(round(v))
@@ -49,20 +58,25 @@ class Object3DLocalizer:
                 depth_patch = depth_map[v_min:v_max + 1, u_min:u_max + 1]
                 median_depth = float(np.median(depth_patch))
 
-                # Camera looks down from camera_height onto top face of cube
+                # Camera looks down from camera_height onto top face of object
                 top_y = calib.depth_to_y(median_depth)
-                # Cube center is CUBE_HALF below top face
-                center_y = top_y - CUBE_HALF
+                if top_y <= self.table_top_y + 0.075 and top_y > self.table_top_y + 0.008:
+                    dy_m = float(max(0.015, min(0.12, top_y - self.table_top_y)))
+                    center_y = self.table_top_y + dy_m * 0.5
+                else:
+                    dy_m = CUBE_SIZE
+                    center_y = top_y - CUBE_HALF
 
                 # Fallback safeguard if depth is noisy or out of bounds
                 if center_y < self.table_top_y:
                     center_y = self.table_top_y + CUBE_HALF
             else:
                 # Default tabletop assumption
+                dy_m = CUBE_SIZE
                 center_y = self.table_top_y + CUBE_HALF
 
             det.position_base = (float(x_m), float(center_y), float(z_m))
-            det.dimensions = (CUBE_SIZE, CUBE_SIZE, CUBE_SIZE)
+            det.dimensions = (dx_m, float(dy_m), dz_m)
 
         return detections
 

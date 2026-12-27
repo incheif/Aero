@@ -96,6 +96,11 @@ class PrimitiveSkillExecutor:
             block_entry = next((b for b in blocks if b["id"] == block_id), None)
             if not block_entry or not target_slot:
                 return []
+            if block_entry.get("graspable") is False:
+                return []
+            dims_check = block_entry.get("dimensions")
+            if dims_check and min(float(dims_check[0]), float(dims_check[2])) > 0.085:
+                return []
 
             bx, by, bz = (float(v) for v in block_entry["position"])
             tx, ty, tz = (float(v) for v in target_slot)

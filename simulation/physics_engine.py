@@ -17,6 +17,7 @@ from .constants import (
     TABLE_WALL_HALF_HEIGHT,
     CUBE_SIZE,
     CUBE_HALF,
+    DISK_RADIUS,
     BLOCK_MASS,
     BLOCK_FRICTION,
     BLOCK_SPAWNS,
@@ -47,6 +48,14 @@ from .scoring import (
     task_completion_score,
 )
 from .actuator_model import ActuatorModel
+from .object_model import (
+    ObjectGeometry,
+    PhysicalProperties,
+    VisualAppearance,
+    SimObjectState,
+    compute_grasp_candidates,
+    compute_placement_constraints,
+)
 
 def make_upright_quaternion(q: Tuple[float, float, float, float] | List[float]) -> List[float]:
     """Projects an arbitrary orientation quaternion to a stable upright pose (pure yaw around Y)."""
@@ -70,22 +79,59 @@ class PhysicsBlock:
         shape: str = "cube",
         height: float = CUBE_SIZE,
         stackable_top: bool = True,
+        dimensions: Optional[Tuple[float, float, float]] = None,
+        mass: float = BLOCK_MASS,
+        friction: float = 1.6,
+        restitution: float = 0.05,
+        rotation: Optional[List[float]] = None,
     ):
         self.id = block_id
         self.name = name
         self.color = color
         self.color_rgb = color_rgb
         self.position = list(pos)
-        self.rotation = [0.0, 0.0, 0.0, 1.0]
+        self.rotation = list(rotation) if rotation is not None else [0.0, 0.0, 0.0, 1.0]
         self.is_placed: bool = False
         self.velocity = [0.0, 0.0, 0.0]
-        self.mass: float = BLOCK_MASS
+        self.mass: float = float(mass)
+        self.friction: float = float(friction)
+        self.restitution: float = float(restitution)
         self.shape = shape
         self.height = float(height)
-        self.stackable_top = bool(stackable_top)
+        if dimensions is not None:
+            self.dimensions = (float(dimensions[0]), float(dimensions[1]), float(dimensions[2]))
+            self.height = float(dimensions[1])
+        elif shape == "disk":
+            self.dimensions = (DISK_RADIUS * 2.0, self.height, DISK_RADIUS * 2.0)
+        elif shape == "sphere":
+            self.dimensions = (self.height, self.height, self.height)
+        else:
+            self.dimensions = (CUBE_SIZE, self.height, CUBE_SIZE)
+        radius = (0.5 * max(self.dimensions[0], self.dimensions[2])) if shape in ("disk", "cylinder", "sphere") else None
+        self.geometry = ObjectGeometry(shape=self.shape, dimensions=self.dimensions, radius=radius)
+        self.placement_constraints = compute_placement_constraints(self.geometry)
+        self.stackable_top = bool(stackable_top and self.placement_constraints.stackable_top)
+        self.grasp_candidates = compute_grasp_candidates(self.geometry)
         self.is_grasped = False
         self.stacked_layer: Optional[int] = None
         self.supported_by: Optional[str] = None
+
+    def to_sim_object_state(self) -> SimObjectState:
+        rgba = tuple(round(c / 255.0, 4) for c in self.color_rgb) + (1.0,)
+        return SimObjectState(
+            object_id=self.id,
+            geometry=self.geometry,
+            position=list(self.position),
+            rotation=list(self.rotation),
+            velocity=list(self.velocity),
+            physics=PhysicalProperties(mass=self.mass, friction=self.friction, restitution=self.restitution),
+            appearance=VisualAppearance(color_name=self.color, color_rgb=self.color_rgb, rgba=rgba),
+            grasp_candidates=list(self.grasp_candidates),
+            placement_constraints=self.placement_constraints,
+            is_grasped=self.is_grasped,
+            supported_by=self.supported_by or "table",
+            stacked_layer=self.stacked_layer or 0,
+        )
 
     def clone(self) -> 'PhysicsBlock':
         b = PhysicsBlock(
@@ -97,8 +143,12 @@ class PhysicsBlock:
             shape=self.shape,
             height=self.height,
             stackable_top=self.stackable_top,
+            dimensions=self.dimensions,
+            mass=self.mass,
+            friction=self.friction,
+            restitution=self.restitution,
+            rotation=list(self.rotation),
         )
-        b.rotation = list(self.rotation)
         b.velocity = list(self.velocity)
         b.is_grasped = self.is_grasped
         b.stacked_layer = self.stacked_layer
@@ -159,8 +209,53 @@ class RobotArmSimulation:
                 shape=spawn.get("shape", "cube"),
                 height=spawn.get("height", CUBE_SIZE),
                 stackable_top=spawn.get("stackable_top", True),
+                dimensions=spawn.get("dimensions"),
+                mass=spawn.get("mass", BLOCK_MASS),
+                friction=spawn.get("friction", 1.6),
+                restitution=spawn.get("restitution", 0.05),
+                rotation=spawn.get("rotation"),
             )
         self.grasped_block_id = None
+
+    def load_custom_spawns(self, spawns: List[Dict[str, Any]], scenario: str = "custom"):
+        """Loads a custom spawn list (e.g. from ScenarioGenerator) into the simulator."""
+        self.scenario = scenario
+        self.tick = 0
+        self.joints = copy.deepcopy(DEFAULT_JOINTS)
+        self.joint_targets = copy.deepcopy(DEFAULT_JOINTS)
+        self.gripper_target = 0.0
+        self.active_task_blocks = None
+        self.active_task_targets = None
+        self.blocks.clear()
+        for spawn in spawns:
+            self.blocks[spawn["id"]] = PhysicsBlock(
+                block_id=spawn["id"],
+                name=spawn["name"],
+                color=spawn["color"],
+                color_rgb=spawn["color_rgb"],
+                pos=spawn["position"],
+                shape=spawn.get("shape", "cube"),
+                height=spawn.get("height", CUBE_SIZE),
+                stackable_top=spawn.get("stackable_top", True),
+                dimensions=spawn.get("dimensions"),
+                mass=spawn.get("mass", BLOCK_MASS),
+                friction=spawn.get("friction", 1.6),
+                restitution=spawn.get("restitution", 0.05),
+                rotation=spawn.get("rotation"),
+            )
+        self.grasped_block_id = None
+        self.torque_tracker.reset()
+        self.actuator_model.reset()
+        self.stability_validator.reset()
+
+    def get_privileged_state(self) -> Dict[str, Any]:
+        """Returns ground-truth simulator state strictly for evaluation/logging."""
+        return {
+            "tick": self.tick,
+            "scenario": self.scenario,
+            "grasped_block_id": self.grasped_block_id,
+            "objects": {bid: b.to_sim_object_state().to_privileged_dict() for bid, b in self.blocks.items()},
+        }
 
     def reset(self, randomize: bool = False, scenario: Optional[str] = None):
         self.tick = 0
@@ -701,7 +796,14 @@ class RobotArmSimulation:
                 "name": b.name,
                 "shape": b.shape,
                 "height": round(b.height, 4),
+                "dimensions": [round(d, 4) for d in b.dimensions],
+                "mass": round(b.mass, 4),
+                "friction": round(b.friction, 4),
+                "restitution": round(b.restitution, 4),
                 "stackable_top": b.stackable_top,
+                "graspable": b.geometry.is_graspable(),
+                "grasp_candidates": [g.to_dict() for g in b.grasp_candidates],
+                "placement_constraints": b.placement_constraints.to_dict(),
                 "color": b.color,
                 "position": [round(p, 4) for p in b.position],
                 "rotation": [round(r, 4) for r in b.rotation],

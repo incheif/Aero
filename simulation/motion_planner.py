@@ -141,6 +141,8 @@ class ArmCollisionChecker:
             if not bp or len(bp) < 3:
                 continue
             bx, by, bz = bp[0], bp[1], bp[2]
+            dims = b.get("dimensions") or (CUBE_SIZE, float(b.get("height", CUBE_SIZE)), CUBE_SIZE)
+            hx, hy, hz = float(dims[0]) * 0.5, float(dims[1]) * 0.5, float(dims[2]) * 0.5
 
             # 1. Link capsules vs actual clamped box volume (samples along segment)
             for a, c, rad in link_segments:
@@ -148,27 +150,27 @@ class ArmCollisionChecker:
                     px = a[0] + t * (c[0] - a[0])
                     py = a[1] + t * (c[1] - a[1])
                     pz = a[2] + t * (c[2] - a[2])
-                    cx = min(max(px, bx - CUBE_HALF), bx + CUBE_HALF)
-                    cy = min(max(py, by - CUBE_HALF), by + CUBE_HALF)
-                    cz = min(max(pz, bz - CUBE_HALF), bz + CUBE_HALF)
+                    cx = min(max(px, bx - hx), bx + hx)
+                    cy = min(max(py, by - hy), by + hy)
+                    cz = min(max(pz, bz - hz), bz + hz)
                     dist = math.sqrt((px - cx)**2 + (py - cy)**2 + (pz - cz)**2)
                     if dist < (rad + safety_margin):
                         return True
 
             # 2. Fingers / Palm / TCP vs actual clamped box volume
             for pt, rad in finger_points:
-                cx = min(max(pt[0], bx - CUBE_HALF), bx + CUBE_HALF)
-                cy = min(max(pt[1], by - CUBE_HALF), by + CUBE_HALF)
-                cz = min(max(pt[2], bz - CUBE_HALF), bz + CUBE_HALF)
+                cx = min(max(pt[0], bx - hx), bx + hx)
+                cy = min(max(pt[1], by - hy), by + hy)
+                cz = min(max(pt[2], bz - hz), bz + hz)
                 dist = math.sqrt((pt[0] - cx)**2 + (pt[1] - cy)**2 + (pt[2] - cz)**2)
                 if dist < (rad + safety_margin):
                     return True
 
             # 3. Carried block vs obstacle blocks
             if grasped_block_id is not None:
-                cx = min(max(p_tcp[0], bx - CUBE_HALF), bx + CUBE_HALF)
-                cy = min(max(p_tcp[1], by - CUBE_HALF), by + CUBE_HALF)
-                cz = min(max(p_tcp[2], bz - CUBE_HALF), bz + CUBE_HALF)
+                cx = min(max(p_tcp[0], bx - hx), bx + hx)
+                cy = min(max(p_tcp[1], by - hy), by + hy)
+                cz = min(max(p_tcp[2], bz - hz), bz + hz)
                 dist_held = math.sqrt((p_tcp[0] - cx)**2 + (p_tcp[1] - cy)**2 + (p_tcp[2] - cz)**2)
                 if dist_held < (CUBE_HALF + safety_margin):
                     return True

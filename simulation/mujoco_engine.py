@@ -165,6 +165,7 @@ class MujocoSimulation:
 
         # Blocks tracking
         self.scenario: str = "cubes"
+        self.custom_spawns: Optional[List[Dict[str, Any]]] = None
         self.blocks: Dict[str, PhysicsBlock] = {}
         for spawn in BLOCK_SPAWNS:
             self.blocks[spawn["id"]] = PhysicsBlock(
@@ -250,24 +251,36 @@ class MujocoSimulation:
         ]
 
         # Add the six configured tabletop objects with freejoints (shape-aware)
-        spawns = MIXED_SHAPE_SPAWNS if self.scenario == "mixed" else BLOCK_SPAWNS
+        spawns = getattr(self, "custom_spawns", None) or (MIXED_SHAPE_SPAWNS if self.scenario == "mixed" else BLOCK_SPAWNS)
         for spawn in spawns:
             b_id = spawn["id"]
             p = spawn["position"]
             shape = spawn.get("shape", "cube")
+            dims = spawn.get("dimensions")
+            h = float(dims[1] if dims else spawn.get("height", CUBE_SIZE))
+            dx = float(dims[0] if dims else (DISK_RADIUS * 2.0 if shape == "disk" else (h if shape == "sphere" else CUBE_SIZE)))
+            dz = float(dims[2] if dims else (DISK_RADIUS * 2.0 if shape == "disk" else (h if shape == "sphere" else CUBE_SIZE)))
+            mass = float(spawn.get("mass", BLOCK_MASS * (0.75 if shape in ("disk", "sphere") else 1.0)))
+            friction = float(spawn.get("friction", 1.4 if shape == "sphere" else 1.8))
+            restitution = float(spawn.get("restitution", 0.05))
+            damping_ratio = max(0.15, min(1.0, 1.0 - restitution * 0.85))
+            solref = f"0.008 {damping_ratio:.3f}"
             r, g, b = [c / 255.0 for c in spawn["color_rgb"]]
             lines.append(f'    <body name="{b_id}" pos="{p[0]} {p[1]} {p[2]}">')
             lines.append(f'      <freejoint name="{b_id}_joint"/>')
-            if shape == "disk":
-                lines.append(f'      <geom name="{b_id}_geom" type="cylinder" size="{DISK_RADIUS} {DISK_HEIGHT * 0.5}" quat="0.7071068 0.7071068 0 0" mass="{BLOCK_MASS * 0.75:.3f}" friction="1.8 0.05 0.005" rgba="{r:.3f} {g:.3f} {b:.3f} 1"/>')
+            if shape in ("disk", "cylinder"):
+                rad = float(spawn.get("radius", max(dx, dz) * 0.5))
+                lines.append(f'      <geom name="{b_id}_geom" type="cylinder" size="{rad:.4f} {h * 0.5:.4f}" quat="0.7071068 0.7071068 0 0" mass="{mass:.3f}" friction="{friction:.2f} 0.05 0.005" solref="{solref}" rgba="{r:.3f} {g:.3f} {b:.3f} 1"/>')
             elif shape == "sphere":
-                lines.append(f'      <geom name="{b_id}_geom" type="sphere" size="{SPHERE_RADIUS}" mass="{BLOCK_MASS * 0.75:.3f}" friction="1.4 0.03 0.002" rgba="{r:.3f} {g:.3f} {b:.3f} 1"/>')
-            elif shape == "pyramid":
-                # Stepped pyramid geoms (wide base + narrow apex cap)
-                lines.append(f'      <geom name="{b_id}_geom" type="box" pos="0 {-PYRAMID_HEIGHT * 0.25:.4f} 0" size="{CUBE_HALF} {PYRAMID_HEIGHT * 0.25:.4f} {CUBE_HALF}" mass="{BLOCK_MASS * 0.7:.3f}" friction="1.8 0.05 0.005" rgba="{r:.3f} {g:.3f} {b:.3f} 1"/>')
-                lines.append(f'      <geom name="{b_id}_cap" type="box" pos="0 {PYRAMID_HEIGHT * 0.22:.4f} 0" size="{CUBE_HALF * 0.45:.4f} {PYRAMID_HEIGHT * 0.22:.4f} {CUBE_HALF * 0.45:.4f}" mass="{BLOCK_MASS * 0.25:.3f}" friction="1.8 0.05 0.005" rgba="{r:.3f} {g:.3f} {b:.3f} 1"/>')
+                rad = float(spawn.get("radius", h * 0.5))
+                lines.append(f'      <geom name="{b_id}_geom" type="sphere" size="{rad:.4f}" mass="{mass:.3f}" friction="{friction:.2f} 0.03 0.002" solref="{solref}" rgba="{r:.3f} {g:.3f} {b:.3f} 1"/>')
+            elif shape in ("pyramid", "prism"):
+                hx, hy, hz = dx * 0.5, h * 0.25, dz * 0.5
+                lines.append(f'      <geom name="{b_id}_geom" type="box" pos="0 {-hy:.4f} 0" size="{hx:.4f} {hy:.4f} {hz:.4f}" mass="{mass * 0.7:.3f}" friction="{friction:.2f} 0.05 0.005" solref="{solref}" rgba="{r:.3f} {g:.3f} {b:.3f} 1"/>')
+                cap_scale = 0.45 if shape == "pyramid" else 0.65
+                lines.append(f'      <geom name="{b_id}_cap" type="box" pos="0 {h * 0.22:.4f} 0" size="{hx * cap_scale:.4f} {h * 0.22:.4f} {hz * cap_scale:.4f}" mass="{mass * 0.3:.3f}" friction="{friction:.2f} 0.05 0.005" solref="{solref}" rgba="{r:.3f} {g:.3f} {b:.3f} 1"/>')
             else:
-                lines.append(f'      <geom name="{b_id}_geom" type="box" size="{CUBE_HALF} {CUBE_HALF} {CUBE_HALF}" mass="{BLOCK_MASS}" friction="1.8 0.05 0.005" rgba="{r:.3f} {g:.3f} {b:.3f} 1"/>')
+                lines.append(f'      <geom name="{b_id}_geom" type="box" size="{dx * 0.5:.4f} {h * 0.5:.4f} {dz * 0.5:.4f}" mass="{mass:.3f}" friction="{friction:.2f} 0.05 0.005" solref="{solref}" rgba="{r:.3f} {g:.3f} {b:.3f} 1"/>')
             lines.append('    </body>')
 
         lines.append('  </worldbody>')
@@ -285,7 +298,8 @@ class MujocoSimulation:
 
         # Cache block joint addresses
         self.joint_indices = {}
-        for spawn in BLOCK_SPAWNS:
+        active_spawns = getattr(self, "custom_spawns", None) or (MIXED_SHAPE_SPAWNS if self.scenario == "mixed" else BLOCK_SPAWNS)
+        for spawn in active_spawns:
             b_id = spawn["id"]
             j_id = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_JOINT, f"{b_id}_joint")
             self.joint_indices[b_id] = {
@@ -331,7 +345,7 @@ class MujocoSimulation:
         mujoco.mj_forward(self.model, self.data)
 
     def reset_blocks(self, randomize: bool = False):
-        base_spawns = MIXED_SHAPE_SPAWNS if self.scenario == "mixed" else BLOCK_SPAWNS
+        base_spawns = getattr(self, "custom_spawns", None) or (MIXED_SHAPE_SPAWNS if self.scenario == "mixed" else BLOCK_SPAWNS)
         if randomize:
             rand_spawns = generate_random_block_spawns()
             rand_by_id = {s["id"]: s for s in rand_spawns}
@@ -348,13 +362,14 @@ class MujocoSimulation:
         for spawn in spawns:
             b_id = spawn["id"]
             pos = spawn["position"]
+            rot = spawn.get("rotation", [0.0, 0.0, 0.0, 1.0])
             adr = self.joint_indices[b_id]
             qp = adr["qpos_adr"]
             qv = adr["qvel_adr"]
 
-            # Set position & identity quat (w, x, y, z)
+            # Set position & quaternion (w, x, y, z)
             self.data.qpos[qp : qp + 3] = pos
-            self.data.qpos[qp + 3 : qp + 7] = [1.0, 0.0, 0.0, 0.0]
+            self.data.qpos[qp + 3 : qp + 7] = [rot[3], rot[0], rot[1], rot[2]]
 
             # Zero velocities
             self.data.qvel[qv : qv + 6] = 0.0
@@ -363,10 +378,15 @@ class MujocoSimulation:
                 b = self.blocks[b_id]
                 b.name = spawn["name"]
                 b.shape = spawn.get("shape", "cube")
-                b.height = float(spawn.get("height", CUBE_SIZE))
+                dims = spawn.get("dimensions")
+                b.height = float(dims[1] if dims else spawn.get("height", CUBE_SIZE))
+                b.dimensions = tuple(float(v) for v in dims) if dims else b.dimensions
+                b.mass = float(spawn.get("mass", BLOCK_MASS))
+                b.friction = float(spawn.get("friction", 1.6))
+                b.restitution = float(spawn.get("restitution", 0.05))
                 b.stackable_top = bool(spawn.get("stackable_top", True))
                 b.position = list(pos)
-                b.rotation = [0.0, 0.0, 0.0, 1.0]
+                b.rotation = list(rot)
                 b.velocity = [0.0, 0.0, 0.0]
                 b.is_grasped = False
                 b.stacked_layer = 0
@@ -376,6 +396,49 @@ class MujocoSimulation:
         self.grasp_relative_pos = None
         self.grasp_relative_rot = None
         mujoco.mj_forward(self.model, self.data)
+
+    def load_custom_spawns(self, spawns: List[Dict[str, Any]], scenario: str = "custom"):
+        """Rebuilds the MuJoCo workcell for an arbitrary generated scenario."""
+        self.scenario = scenario
+        self.custom_spawns = [dict(s) for s in spawns]
+        self.tick = 0
+        self.joints = copy.deepcopy(DEFAULT_JOINTS)
+        self.joint_targets = copy.deepcopy(DEFAULT_JOINTS)
+        self.gripper_target = 0.0
+        self.active_task_blocks = None
+        self.active_task_targets = None
+        self.blocks.clear()
+        for spawn in self.custom_spawns:
+            self.blocks[spawn["id"]] = PhysicsBlock(
+                block_id=spawn["id"],
+                name=spawn["name"],
+                color=spawn["color"],
+                color_rgb=spawn["color_rgb"],
+                pos=spawn["position"],
+                shape=spawn.get("shape", "cube"),
+                height=spawn.get("height", CUBE_SIZE),
+                stackable_top=spawn.get("stackable_top", True),
+                dimensions=spawn.get("dimensions"),
+                mass=spawn.get("mass", BLOCK_MASS),
+                friction=spawn.get("friction", 1.6),
+                restitution=spawn.get("restitution", 0.05),
+                rotation=spawn.get("rotation"),
+            )
+        self._init_mujoco_model()
+        self.reset_blocks(randomize=False)
+        self._sync_arm_to_mujoco()
+        self.torque_tracker.reset()
+        self.actuator_model.reset()
+        self.stability_validator.reset()
+
+    def get_privileged_state(self) -> Dict[str, Any]:
+        """Returns ground-truth simulator state strictly for evaluation/logging."""
+        return {
+            "tick": self.tick,
+            "scenario": self.scenario,
+            "grasped_block_id": self.grasped_block_id,
+            "objects": {bid: b.to_sim_object_state().to_privileged_dict() for bid, b in self.blocks.items()},
+        }
 
     def set_block_pose(self, block_id: str, pos: List[float], rot: Optional[List[float]] = None):
         """Sets the position and rotation quaternion [qx, qy, qz, qw] of a block in MuJoCo."""
@@ -442,8 +505,23 @@ class MujocoSimulation:
 
     def set_scenario(self, scenario: str = "cubes", randomize: bool = False):
         clean = "mixed" if scenario == "mixed" else "cubes"
-        if clean != self.scenario:
+        if clean != self.scenario or self.custom_spawns is not None:
+            self.custom_spawns = None
             self.scenario = clean
+            base_spawns = MIXED_SHAPE_SPAWNS if clean == "mixed" else BLOCK_SPAWNS
+            self.blocks = {
+                s["id"]: PhysicsBlock(
+                    block_id=s["id"],
+                    name=s["name"],
+                    color=s["color"],
+                    color_rgb=s["color_rgb"],
+                    pos=s["position"],
+                    shape=s.get("shape", "cube"),
+                    height=s.get("height", CUBE_SIZE),
+                    stackable_top=s.get("stackable_top", True),
+                )
+                for s in base_spawns
+            }
             self._init_mujoco_model()
         self.reset(randomize=randomize)
 
@@ -1061,7 +1139,14 @@ class MujocoSimulation:
                 "name": b.name,
                 "shape": b.shape,
                 "height": round(b.height, 4),
+                "dimensions": [round(d, 4) for d in b.dimensions],
+                "mass": round(b.mass, 4),
+                "friction": round(b.friction, 4),
+                "restitution": round(b.restitution, 4),
                 "stackable_top": b.stackable_top,
+                "graspable": b.geometry.is_graspable(),
+                "grasp_candidates": [g.to_dict() for g in b.grasp_candidates],
+                "placement_constraints": b.placement_constraints.to_dict(),
                 "color": b.color,
                 "position": [round(p, 4) for p in b.position],
                 "rotation": [round(r, 4) for r in b.rotation],

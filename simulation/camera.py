@@ -73,28 +73,39 @@ def render_camera_frame(
     t_max_u, t_max_v = world_to_pixel(TABLE_HALF_EXTENTS[0], -TABLE_HALF_EXTENTS[2], size)
     draw.rectangle([t_min_u, t_min_v, t_max_u, t_max_v], fill=(28, 32, 40), outline=(45, 52, 65))
 
-    # 2. Draw Blocks (ordered by altitude so lower blocks are drawn first)
+    # 2. Draw Objects (ordered by altitude so lower objects are drawn first)
     sorted_blocks = sorted(snapshot.get("blocks", []), key=lambda b: b["position"][1])
-    cube_half_px = max(2, int(round((CUBE_SIZE / (VLA_X_MAX - VLA_X_MIN)) * size * 0.5)))
+    span_x = max(0.01, VLA_X_MAX - VLA_X_MIN)
+    span_z = max(0.01, getattr(sys.modules[__name__], "VLA_Z_MAX", 0.5) - getattr(sys.modules[__name__], "VLA_Z_MIN", -0.5)) if False else span_x
 
     target_center_px: Optional[Tuple[int, int]] = None
 
     for b in sorted_blocks:
         pos = b["position"]
         bu, bv = world_to_pixel(pos[0], pos[2], size)
-        # Visual elevation cue for stacked or lifted cubes
+        dims = b.get("dimensions") or (CUBE_SIZE, float(b.get("height", CUBE_SIZE)), CUBE_SIZE)
+        hx_px = max(2, int(round((float(dims[0]) / span_x) * size * 0.5)))
+        hz_px = max(2, int(round((float(dims[2]) / span_x) * size * 0.5)))
+        shape = b.get("shape", "cube")
+        # Visual elevation cue for stacked or lifted objects
         lift = int(clamp(round((pos[1] - TABLE_TOP_Y) * 35), 0, 6))
 
         # Parse hex color
         hex_c = b.get("color", "#FFFFFF").lstrip("#")
         color_rgb = tuple(int(hex_c[i:i+2], 16) for i in (0, 2, 4)) if len(hex_c) == 6 else (200, 200, 200)
 
-        # Draw cube shadow if lifted
+        # Draw shadow if lifted
         if lift > 1:
-            draw.rectangle([bu - cube_half_px + 2, bv - cube_half_px + 2, bu + cube_half_px + 2, bv + cube_half_px + 2], fill=(18, 20, 26))
+            if shape in ("disk", "cylinder", "sphere"):
+                draw.ellipse([bu - hx_px + 2, bv - hz_px + 2, bu + hx_px + 2, bv + hz_px + 2], fill=(18, 20, 26))
+            else:
+                draw.rectangle([bu - hx_px + 2, bv - hz_px + 2, bu + hx_px + 2, bv + hz_px + 2], fill=(18, 20, 26))
 
-        # Draw cube top face
-        draw.rectangle([bu - cube_half_px, bv - cube_half_px - lift, bu + cube_half_px, bv + cube_half_px - lift], fill=color_rgb, outline=(255, 255, 255, 120))
+        # Draw object top footprint
+        if shape in ("disk", "cylinder", "sphere"):
+            draw.ellipse([bu - hx_px, bv - hz_px - lift, bu + hx_px, bv + hz_px - lift], fill=color_rgb, outline=(255, 255, 255, 120))
+        else:
+            draw.rectangle([bu - hx_px, bv - hz_px - lift, bu + hx_px, bv + hz_px - lift], fill=color_rgb, outline=(255, 255, 255, 120))
 
         # Check if this block is the active target
         target_str = str(target_block_id).lower() if target_block_id else ""
@@ -167,16 +178,18 @@ def render_depth_frame(
     table_depth = float(camera_height - TABLE_TOP_Y)
     depth[t_min_v:t_max_v + 1, t_min_u:t_max_u + 1] = table_depth
 
-    # 2. Render Blocks (lowest to highest)
+    # 2. Render Objects (lowest to highest)
     sorted_blocks = sorted(snapshot.get("blocks", []), key=lambda b: b["position"][1])
-    cube_half_px = max(2, int(round((CUBE_SIZE / (VLA_X_MAX - VLA_X_MIN)) * size * 0.5)))
+    span_x = max(0.01, VLA_X_MAX - VLA_X_MIN)
 
     for b in sorted_blocks:
         pos = b["position"]
         bu, bv = world_to_pixel(pos[0], pos[2], size)
+        dims = b.get("dimensions") or (CUBE_SIZE, float(b.get("height", CUBE_SIZE)), CUBE_SIZE)
+        cube_half_px = max(2, int(round((max(float(dims[0]), float(dims[2])) / span_x) * size * 0.5)))
         lift = int(clamp(round((pos[1] - TABLE_TOP_Y) * 35), 0, 6))
 
-        top_y = pos[1] + CUBE_HALF
+        top_y = pos[1] + float(dims[1]) * 0.5
         block_depth = float(max(0.1, camera_height - top_y))
 
         v1 = max(0, bv - cube_half_px - lift)
