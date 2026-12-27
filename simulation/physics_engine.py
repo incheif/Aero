@@ -626,18 +626,23 @@ class RobotArmSimulation:
 
         # 4. Step Un-grasped Block Dynamics & Stacking Physics
         half_x, _, half_z = TABLE_HALF_EXTENTS
-        min_table_y = TABLE_TOP_Y + CUBE_HALF
 
         for b_id, block in self.blocks.items():
             if block.is_grasped:
                 continue
 
+            b_hx = float(block.dimensions[0]) * 0.5
+            b_hy = float(block.dimensions[1]) * 0.5
+            b_hz = float(block.dimensions[2]) * 0.5
+            min_table_y = TABLE_TOP_Y + b_hy
+
             # Gravity
             block.velocity[1] += GRAVITY_Y * dt
-            # Heavy tabletop sliding friction damping (350g block, non-flying)
-            block.velocity[0] *= 0.88
+            # Friction-modulated tabletop sliding damping
+            horiz_damp = clamp(1.0 - 0.075 * float(getattr(block, "friction", 1.6)), 0.78, 0.94)
+            block.velocity[0] *= horiz_damp
             block.velocity[1] *= 0.95
-            block.velocity[2] *= 0.88
+            block.velocity[2] *= horiz_damp
 
             # Prevent upward pop for grounded blocks
             if block.position[1] <= min_table_y + 0.010:
@@ -656,7 +661,7 @@ class RobotArmSimulation:
             block.position[2] += block.velocity[2] * dt
 
             # Keep block within table boundary rim
-            margin = TABLE_WALL_HALF_THICKNESS + CUBE_HALF
+            margin = TABLE_WALL_HALF_THICKNESS + max(b_hx, b_hz)
             block.position[0] = clamp(block.position[0], -half_x + margin, half_x - margin)
             block.position[2] = clamp(block.position[2], -half_z + margin, half_z - margin)
 
@@ -665,22 +670,22 @@ class RobotArmSimulation:
             block.supported_by = "table"
             block.stacked_layer = 0
 
-            # Check collision with other blocks (stacking support)
+            # Check collision with other objects (shape- and dimension-aware stacking support)
             for other_id, other in self.blocks.items():
-                if other_id == b_id:
+                if other_id == b_id or other.is_grasped:
                     continue
-                # Grasped blocks being carried by gripper cannot act as support platforms
-                if other.is_grasped:
+                if not getattr(other, "stackable_top", True):
                     continue
-                # For other block to support this block, this block must be above other (or slightly resting on top)
+                o_hx = float(other.dimensions[0]) * 0.5
+                o_hy = float(other.dimensions[1]) * 0.5
+                o_hz = float(other.dimensions[2]) * 0.5
                 if block.position[1] >= other.position[1] - 0.012:
                     dx = abs(block.position[0] - other.position[0])
                     dz = abs(block.position[2] - other.position[2])
-                    overlap_x = CUBE_SIZE - dx
-                    overlap_z = CUBE_SIZE - dz
-                    # Horizontal overlap exists when AABBs share contact area (supports 1-on-1 stacking and pyramid bridging)
+                    overlap_x = (b_hx + o_hx) - dx
+                    overlap_z = (b_hz + o_hz) - dz
                     if overlap_x > 0.001 and overlap_z > 0.001:
-                        candidate_support_y = other.position[1] + CUBE_SIZE
+                        candidate_support_y = other.position[1] + o_hy + b_hy
                         if candidate_support_y > support_y:
                             support_y = candidate_support_y
                             block.supported_by = other_id

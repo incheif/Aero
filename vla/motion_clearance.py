@@ -195,24 +195,37 @@ def evaluate_joint_pose_clearance(
             and grip_val <= GRASP_OPEN_THRESHOLD + 0.05
         )
 
-        # Held cube vs scene blocks (matches lines 328-334 of physics_engine.py)
+        # Held object vs scene objects (dimension-aware)
         if grasped_block_id is not None:
-            gap_x = dx_tcp - (CUBE_SIZE - 0.006)
-            gap_y = dy_tcp - (CUBE_SIZE - 0.006)
-            gap_z = dz_tcp - (CUBE_SIZE - 0.006)
+            b_dims = b.get("dimensions") or (CUBE_SIZE, float(b.get("height", CUBE_SIZE)), CUBE_SIZE) if isinstance(b, dict) else getattr(b, "dimensions", (CUBE_SIZE, CUBE_SIZE, CUBE_SIZE))
+            gap_x = dx_tcp - (float(b_dims[0]) * 0.5 + CUBE_HALF - 0.006)
+            gap_y = dy_tcp - (float(b_dims[1]) * 0.5 + CUBE_HALF - 0.006)
+            gap_z = dz_tcp - (float(b_dims[2]) * 0.5 + CUBE_HALF - 0.006)
             held_margin = max(gap_x, gap_y, gap_z)
             if held_margin < min_margin:
                 min_margin = held_margin
                 worst_blocker = bid
                 worst_part = "held_block"
 
+        b_dims = b.get("dimensions") or (CUBE_SIZE, float(b.get("height", CUBE_SIZE)), CUBE_SIZE) if isinstance(b, dict) else getattr(b, "dimensions", (CUBE_SIZE, CUBE_SIZE, CUBE_SIZE))
+        b_shape = b.get("shape", "cube") if isinstance(b, dict) else getattr(b, "shape", "cube")
+        b_rot = b.get("rotation", [0.0, 0.0, 0.0, 1.0]) if isinstance(b, dict) else getattr(b, "rotation", [0.0, 0.0, 0.0, 1.0])
+        qx, qy, qz, qw = (float(v) for v in b_rot)
+        yaw = math.atan2(2.0 * (qw * qy + qx * qz), 1.0 - 2.0 * (qy * qy + qz * qz))
+        cos_y, sin_y = abs(math.cos(yaw)), abs(math.sin(yaw))
+        hx_raw, hy, hz_raw = float(b_dims[0]) * 0.5, float(b_dims[1]) * 0.5, float(b_dims[2]) * 0.5
+        # Orientation-aware XZ extents for cuboids/prisms; radial for cylinders/spheres
+        hx = hx_raw if b_shape in ("cylinder", "disk", "sphere") else (hx_raw * cos_y + hz_raw * sin_y)
+        hz = hz_raw if b_shape in ("cylinder", "disk", "sphere") else (hx_raw * sin_y + hz_raw * cos_y)
+        cyl_rad = max(hx_raw, hz_raw)
+
         for p_name, p_pos, p_rad in proxies:
             if (is_targeted_pick or is_grasp_pinch):
                 if p_name.startswith("jaw"):
-                    if abs(p_pos[0] - bx) >= CUBE_HALF - 0.005 or abs(p_pos[2] - bz) >= CUBE_HALF - 0.005:
+                    if abs(p_pos[0] - bx) >= hx - 0.005 or abs(p_pos[2] - bz) >= hz - 0.005:
                         continue
                 elif p_name.startswith("palm") or p_name.startswith("wrist"):
-                    if p_pos[1] >= by + CUBE_HALF - 0.008 or p_pos[0] <= bx - CUBE_HALF + 0.005:
+                    if p_pos[1] >= by + hy - 0.008 or p_pos[0] <= bx - hx + 0.005:
                         continue
 
             if grasped_block_id is not None and p_name.startswith("jaw"):
@@ -222,13 +235,33 @@ def evaluate_joint_pose_clearance(
                 continue
 
             bound = p_rad + 0.003 + min_margin
-            dx_c = abs(p_pos[0] - bx) - CUBE_HALF
+            if b_shape == "sphere":
+                dist = math.sqrt((p_pos[0] - bx)**2 + (p_pos[1] - by)**2 + (p_pos[2] - bz)**2) - cyl_rad
+                margin = dist - (p_rad + 0.003)
+                if margin < min_margin:
+                    min_margin = margin
+                    worst_blocker = bid
+                    worst_part = p_name
+                continue
+            elif b_shape in ("cylinder", "disk"):
+                d_rad = math.hypot(p_pos[0] - bx, p_pos[2] - bz) - cyl_rad
+                dy_c = abs(p_pos[1] - by) - hy
+                if d_rad >= bound or dy_c >= bound:
+                    continue
+                margin = math.hypot(max(0.0, d_rad), max(0.0, dy_c)) - (p_rad + 0.003) if (d_rad > 0.0 or dy_c > 0.0) else max(d_rad, dy_c) - (p_rad + 0.003)
+                if margin < min_margin:
+                    min_margin = margin
+                    worst_blocker = bid
+                    worst_part = p_name
+                continue
+
+            dx_c = abs(p_pos[0] - bx) - hx
             if dx_c >= bound:
                 continue
-            dy_c = abs(p_pos[1] - by) - CUBE_HALF
+            dy_c = abs(p_pos[1] - by) - hy
             if dy_c >= bound:
                 continue
-            dz_c = abs(p_pos[2] - bz) - CUBE_HALF
+            dz_c = abs(p_pos[2] - bz) - hz
             if dz_c >= bound:
                 continue
 
@@ -448,10 +481,23 @@ def choose_collision_free_grasp(
     Checks descent from hover_y -> pick_y with open jaws AND closed grip posture.
     """
     bx, by, bz = block_pos
-    pick_y = by + 0.0245
+    target_entry = next((b for b in blocks if (b.get("id") if isinstance(b, dict) else getattr(b, "id", None)) == block_id), None)
+    grasp_cands = target_entry.get("grasp_candidates", []) if isinstance(target_entry, dict) else getattr(target_entry, "grasp_candidates", [])
+    # Consume geometry-derived grasp candidates when available
+    cand_offset_y = 0.0245
+    cand_rolls: List[float] = []
+    if grasp_cands:
+        c0 = grasp_cands[0]
+        cand_offset_y = float(c0.get("offset_y", 0.0245) if isinstance(c0, dict) else getattr(c0, "offset_y", 0.0245))
+        for c in grasp_cands:
+            r_val = float(c.get("wrist_roll", 0.0) if isinstance(c, dict) else getattr(c, "wrist_roll", 0.0))
+            if r_val not in cand_rolls:
+                cand_rolls.append(r_val)
+    pick_y = by + cand_offset_y
     neighbors = _closest_neighbors((bx, bz), blocks, exclude_ids={block_id}, radius=0.16)
     local_blocks = _filter_blocks_near_segment((bx, bz), (bx, bz), blocks, radius=0.22)
-    rolls = _candidate_rolls_for_target((bx, bz), neighbors, preferred_rolls=preferred_rolls)
+    eff_pref_rolls = preferred_rolls if preferred_rolls is not None else (cand_rolls or None)
+    rolls = _candidate_rolls_for_target((bx, bz), neighbors, preferred_rolls=eff_pref_rolls)
     pitches = list(preferred_pitches) + [p for p in PICK_PITCH_CANDIDATES if p not in (preferred_pitches or ())] if preferred_pitches else PICK_PITCH_CANDIDATES
 
     # Candidate micro-biases inside GRASP_BOX (x <= 0.028, z <= 0.030)
