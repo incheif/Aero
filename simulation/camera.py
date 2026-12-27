@@ -405,11 +405,15 @@ class SimulationCamera:
         self,
         sim: Any,
         size: int = VLA_IMAGE_SIZE,
-        camera_height: float = OVERHEAD_CAMERA_HEIGHT
+        camera_height: float = OVERHEAD_CAMERA_HEIGHT,
+        rgb_noise_std: float = 0.0,
+        depth_noise_std: float = 0.0,
     ):
         self.sim = sim
         self.size = size
         self.camera_height = camera_height
+        self.rgb_noise_std = float(rgb_noise_std)
+        self.depth_noise_std = float(depth_noise_std)
         self._frame_mgr = CoordinateFrameManager(camera_height=camera_height)
 
         self.calibration = CameraCalibration(
@@ -430,6 +434,16 @@ class SimulationCamera:
         snapshot = self.sim.get_snapshot()
         rgb_img = render_camera_frame(snapshot, size=self.size)
         depth_map = render_depth_frame(snapshot, size=self.size, camera_height=self.camera_height)
+
+        if self.rgb_noise_std > 0.0:
+            arr = np.asarray(rgb_img, dtype=np.float32)
+            noise = np.random.normal(0.0, self.rgb_noise_std, size=arr.shape)
+            rgb_img = Image.fromarray(np.clip(arr + noise, 0, 255).astype(np.uint8))
+
+        if self.depth_noise_std > 0.0 and depth_map is not None:
+            d_arr = np.asarray(depth_map, dtype=np.float32)
+            d_noise = np.random.normal(0.0, self.depth_noise_std, size=d_arr.shape)
+            depth_map = np.clip(d_arr + d_noise, 0.05, 3.0).astype(np.float32)
 
         t_sim = getattr(self.sim, "sim_time", time.time())
         tick = getattr(self.sim, "tick_count", 0)
@@ -459,8 +473,9 @@ class SimulationRobotStateSensor:
     Calculates estimated TCP pose via forward kinematics.
     Does NOT leak object ground truth.
     """
-    def __init__(self, sim: Any):
+    def __init__(self, sim: Any, encoder_noise_std: float = 0.0):
         self.sim = sim
+        self.encoder_noise_std = float(encoder_noise_std)
 
     def get_state(self) -> RobotStateObservation:
         joint_names = ["baseYaw", "shoulderPitch", "elbowPitch", "wristPitch", "wristRoll", "gripper"]
@@ -471,7 +486,10 @@ class SimulationRobotStateSensor:
 
         joint_angles = {}
         for j in ["baseYaw", "shoulderPitch", "elbowPitch", "wristPitch", "wristRoll"]:
-            joint_angles[j] = float(sim_joints.get(j, 0.0))
+            val = float(sim_joints.get(j, 0.0))
+            if self.encoder_noise_std > 0.0:
+                val += float(np.random.normal(0.0, self.encoder_noise_std))
+            joint_angles[j] = val
         joint_angles["gripper"] = float(gripper_val)
 
         joint_pos_list = [joint_angles[j] for j in joint_names]

@@ -574,13 +574,15 @@ def choose_collision_free_place(
     disallow_configs: Iterable[Tuple[float, float]] = (),
     preferred_rolls: Optional[List[float]] = None,
     preferred_pitches: Optional[List[float]] = None,
+    pick_offset: float = 0.0245,
 ) -> Dict[str, Any]:
     """
     Finds collision-free (pitch, wrist_roll, hover_y, retract_y) for lowering a held block,
     opening jaws during RELEASE (without hitting neighbor cubes), and retracting upward.
     """
     tx, ty, tz = target_slot
-    place_y = 0.772 + layer * CUBE_SIZE
+    elevated_margin = 0.012 if (layer > 0 or ty > (TABLE_TOP_Y + CUBE_HALF + 0.012)) else 0.0
+    place_y = (ty + pick_offset + elevated_margin) if ty > (TABLE_TOP_Y + 0.004) else (0.772 + layer * CUBE_SIZE)
     local_blocks = _filter_blocks_near_segment((tx, tz), (tx, tz), blocks, radius=0.22)
     nearby = _closest_neighbors((tx, tz), local_blocks, exclude_ids={held_block_id}, radius=0.14)
     same_tier_neighbors = [n for n in nearby if abs(n[2] - ty) < CUBE_SIZE * 0.85]

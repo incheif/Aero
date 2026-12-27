@@ -34,10 +34,10 @@ class SimCanvas3D {
     // Camera Rigs
     this.activeCameraView = 'orbit'; // 'orbit', 'play', 'top', 'wrist', 'table'
     this.cameraRigs = {
-      orbit: { pos: [2.35, 1.65, 2.10], target: [0.08, 0.78, 0.0] },
-      play: { pos: [1.68, 1.38, 1.52], target: [0.20, 0.76, 0.10] },
+      orbit: { pos: [1.42, 1.28, 1.32], target: [0.06, 0.80, 0.0] },
+      play: { pos: [1.22, 1.18, 1.12], target: [0.16, 0.78, 0.04] },
       top: { pos: [0.08, 3.45, 0.02], target: [0.08, 0.72, 0.0] },
-      table: { pos: [1.35, 1.25, 1.05], target: [0.48, 0.75, 0.22] },
+      table: { pos: [1.15, 1.12, 0.92], target: [0.38, 0.76, 0.14] },
     };
 
     // Display Toggles
@@ -175,36 +175,60 @@ class SimCanvas3D {
     this.animate();
   }
 
-  // Dynamic Block Management
+  _buildObjectGeometry(shape) {
+    if (shape === 'disk') {
+      return new THREE.CylinderGeometry(0.032, 0.032, 0.022, 28);
+    }
+    if (shape === 'sphere') {
+      return new THREE.SphereGeometry(0.025, 24, 20);
+    }
+    if (shape === 'pyramid') {
+      const g = new THREE.ConeGeometry(0.036, 0.055, 4);
+      g.rotateY(Math.PI / 4);
+      return g;
+    }
+    return new THREE.BoxGeometry(0.055, 0.055, 0.055);
+  }
+
+  // Dynamic Block & Shape Management
   updateBlocks(blocks) {
     if (!blocks || !Array.isArray(blocks)) return;
     blocks.forEach((b) => {
+      const targetShape = b.shape || 'cube';
       let mesh = this.cubes[b.id];
       const hex = parseInt(b.color.replace('#', '0x'), 16);
       const colorObj = new THREE.Color(hex);
 
+      if (mesh && mesh.userData && mesh.userData.shape !== targetShape) {
+        this.scene.remove(mesh);
+        if (mesh.geometry) mesh.geometry.dispose();
+        if (mesh.material) mesh.material.dispose();
+        mesh = null;
+      }
+
       if (!mesh) {
-        // Create Cube with high-saturation material and sharp edge highlights
-        const geo = new THREE.BoxGeometry(0.055, 0.055, 0.055);
+        const geo = this._buildObjectGeometry(targetShape);
         const mat = new THREE.MeshStandardMaterial({
           color: colorObj,
-          roughness: 0.22,
+          roughness: targetShape === 'sphere' ? 0.16 : 0.22,
           metalness: 0.0,
           emissive: colorObj,
-          emissiveIntensity: 0.38, // ensures rich vivid saturation and zero washed out bleach
+          emissiveIntensity: 0.36,
         });
         mesh = new THREE.Mesh(geo, mat);
+        mesh.userData = { shape: targetShape };
         mesh.castShadow = true;
         mesh.receiveShadow = true;
         mesh.position.set(b.position[0], b.position[1], b.position[2]);
 
-        // Clean white outline edge lines for sharp physical clarity & distinct visibility
-        const edges = new THREE.EdgesGeometry(geo);
-        const edgeLine = new THREE.LineSegments(
-          edges,
-          new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, linewidth: 1.5 })
-        );
-        mesh.add(edgeLine);
+        if (targetShape !== 'sphere') {
+          const edges = new THREE.EdgesGeometry(geo);
+          const edgeLine = new THREE.LineSegments(
+            edges,
+            new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, linewidth: 1.5 })
+          );
+          mesh.add(edgeLine);
+        }
 
         this.scene.add(mesh);
         this.cubes[b.id] = mesh;
@@ -360,39 +384,79 @@ class SimCanvas3D {
   }
 
   setupLighting() {
-    const hemiLight = new THREE.HemisphereLight(0xd4d4d8, 0x18181b, 0.7);
+    // Procedural Studio Softbox Environment Map (IBL) for realistic metallic & satin reflections
+    if (typeof THREE.PMREMGenerator !== 'undefined') {
+      try {
+        const pmrem = new THREE.PMREMGenerator(this.renderer);
+        const envScene = new THREE.Scene();
+        envScene.background = new THREE.Color(0x161922);
+
+        const overheadPanel = new THREE.Mesh(
+          new THREE.PlaneGeometry(6, 6),
+          new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide })
+        );
+        overheadPanel.position.set(0, 4.5, 0);
+        overheadPanel.rotation.x = Math.PI / 2;
+        envScene.add(overheadPanel);
+
+        const keyPanel = new THREE.Mesh(
+          new THREE.PlaneGeometry(4, 3),
+          new THREE.MeshBasicMaterial({ color: 0xf8fafc, side: THREE.DoubleSide })
+        );
+        keyPanel.position.set(4.0, 2.4, 3.5);
+        keyPanel.lookAt(0, 0.8, 0);
+        envScene.add(keyPanel);
+
+        const coolFill = new THREE.Mesh(
+          new THREE.PlaneGeometry(5, 3),
+          new THREE.MeshBasicMaterial({ color: 0x7dd3fc, side: THREE.DoubleSide })
+        );
+        coolFill.position.set(-4.5, 2.0, -2.5);
+        coolFill.lookAt(0, 0.8, 0);
+        envScene.add(coolFill);
+
+        this.scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+        pmrem.dispose();
+      } catch (e) { }
+    }
+
+    const hemiLight = new THREE.HemisphereLight(0xe2e8f0, 0x18181b, 0.85);
     this.scene.add(hemiLight);
     this.hemiLight = hemiLight;
 
-    const ambLight = new THREE.AmbientLight(0xffffff, 0.4);
+    const ambLight = new THREE.AmbientLight(0xffffff, 0.35);
     this.scene.add(ambLight);
     this.ambLight = ambLight;
 
-    // Key Spotlight casting sharp shadows (balanced intensity to preserve vibrant saturation)
-    const keySpot = new THREE.SpotLight(0xffffff, 2.2);
-    keySpot.position.set(1.8, 3.4, 1.7);
+    // Key Spotlight aimed directly at tabletop workcell
+    const keySpot = new THREE.SpotLight(0xffffff, 2.6);
+    keySpot.position.set(1.6, 3.2, 1.5);
+    keySpot.target.position.set(0.06, 0.78, 0.0);
     keySpot.angle = 0.65;
     keySpot.penumbra = 0.55;
     keySpot.castShadow = true;
     const shadowSize = this.perfMode === 'smooth' ? 1024 : 2048;
     keySpot.shadow.mapSize.width = shadowSize;
     keySpot.shadow.mapSize.height = shadowSize;
-    keySpot.shadow.bias = -0.0008;
+    keySpot.shadow.bias = -0.0005;
     keySpot.shadow.camera.near = 0.5;
     keySpot.shadow.camera.far = 6.0;
     this.scene.add(keySpot);
+    this.scene.add(keySpot.target);
     this.keySpot = keySpot;
 
     // Fill Spotlight
-    const fillSpot = new THREE.SpotLight(0xd4d4d8, 1.0);
-    fillSpot.position.set(-2.0, 2.8, 1.2);
-    fillSpot.angle = 0.75;
-    fillSpot.penumbra = 0.8;
+    const fillSpot = new THREE.SpotLight(0xdbeafe, 1.25);
+    fillSpot.position.set(-1.8, 2.6, 1.3);
+    fillSpot.target.position.set(0.06, 0.78, 0.0);
+    fillSpot.angle = 0.78;
+    fillSpot.penumbra = 0.85;
     this.scene.add(fillSpot);
+    this.scene.add(fillSpot.target);
 
-    // Pure white rim light
-    const rimLight = new THREE.DirectionalLight(0xffffff, 0.55);
-    rimLight.position.set(-1.6, 2.2, -2.0);
+    // Rim light separating black servos & chassis from background
+    const rimLight = new THREE.DirectionalLight(0xf1f5f9, 0.75);
+    rimLight.position.set(-1.5, 2.4, -2.0);
     this.scene.add(rimLight);
   }
 
@@ -554,88 +618,199 @@ class SimCanvas3D {
     this.targetPad = null;
   }
 
-  _createFeetechSTS3215(hasHorn = true, hornColor = 0x38bdf8) {
+  _createFeetechSTS3215(hasHorn = true, hornColor = 0x94a3b8) {
     const group = new THREE.Group();
 
-    // 1. Dark matte charcoal composite body casing (45.2mm x 24.7mm x 35.0mm)
+    // 1. Matte black injection-molded composite body (45.2mm x 24.7mm x 35.0mm)
     const bodyMat = new THREE.MeshStandardMaterial({
-      color: 0x14161a,
-      roughness: 0.72,
-      metalness: 0.15,
+      color: 0x17191e,
+      roughness: 0.65,
+      metalness: 0.18,
     });
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.025, 0.035), bodyMat);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.0452, 0.0247, 0.035), bodyMat);
     body.castShadow = true;
     body.receiveShadow = true;
     group.add(body);
 
-    // 2. Anodized aluminum heatsink center band with cooling ridges
+    // Stepped upper gearhead cap (iconic STS3215 profile)
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.0454, 0.006, 0.0352), bodyMat);
+    cap.position.set(0.0, 0.011, 0.0);
+    group.add(cap);
+
+    // 4 Corner Mounting Flanges + Stainless M2.5 Socket Cap Screws
+    const flangeMat = new THREE.MeshStandardMaterial({ color: 0x1e222a, roughness: 0.55, metalness: 0.25 });
+    const screwMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.2, metalness: 0.95 });
+    for (const sx of [-1, 1]) {
+      const ear = new THREE.Mesh(new THREE.BoxGeometry(0.0055, 0.0032, 0.035), flangeMat);
+      ear.position.set(sx * 0.0248, -0.004, 0.0);
+      group.add(ear);
+      for (const sz of [-1, 1]) {
+        const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.0016, 0.0016, 0.0045, 10), screwMat);
+        bolt.position.set(sx * 0.0248, -0.0032, sz * 0.0115);
+        group.add(bolt);
+      }
+    }
+
+    // 2. Anodized aluminum heatsink center band with cooling fins
     const heatSinkMat = new THREE.MeshStandardMaterial({
-      color: 0x383e4a,
+      color: 0x3b4252,
       roughness: 0.28,
       metalness: 0.85,
     });
-    const heatSink = new THREE.Mesh(new THREE.BoxGeometry(0.0456, 0.0256, 0.012), heatSinkMat);
+    const heatSink = new THREE.Mesh(new THREE.BoxGeometry(0.0458, 0.021, 0.014), heatSinkMat);
+    heatSink.position.y = -0.001;
     group.add(heatSink);
 
-    // Subtle cooling fin grooves on heatsink
     const finMat = new THREE.MeshStandardMaterial({ color: 0x111317, roughness: 0.5, metalness: 0.8 });
-    for (let f = -1; f <= 1; f++) {
-      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.0258, 0.0018), finMat);
-      fin.position.y = f * 0.0035;
+    for (let f = -2; f <= 2; f++) {
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.0462, 0.0214, 0.0013), finMat);
+      fin.position.set(0.0, -0.001, f * 0.0026);
       group.add(fin);
     }
 
-    // 3. Output Spline Gear Collar
-    const collarMat = new THREE.MeshStandardMaterial({ color: 0x1f242d, roughness: 0.4, metalness: 0.8 });
-    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.010, 0.006, 16), collarMat);
-    collar.position.set(0.012, 0.0135, 0.0);
-    group.add(collar);
+    // Subtle Feetech STS3215 Spec Badge on side
+    const labelMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.001, 0.010, 0.022),
+      new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.4, metalness: 0.2 })
+    );
+    labelMesh.position.set(0.0228, 0.001, 0.0);
+    group.add(labelMesh);
 
-    // 4. Metallic Output Horn Flange (with radial fastener sockets)
+    // 3. Stepped Output Spline Gearbox Boss
+    const collarMat = new THREE.MeshStandardMaterial({ color: 0x1f242d, roughness: 0.38, metalness: 0.82 });
+    const boss = new THREE.Mesh(new THREE.CylinderGeometry(0.0115, 0.012, 0.0045, 20), collarMat);
+    boss.position.set(0.0115, 0.0155, 0.0);
+    group.add(boss);
+
+    const spline = new THREE.Mesh(new THREE.CylinderGeometry(0.0042, 0.0042, 0.004, 16), screwMat);
+    spline.position.set(0.0115, 0.0182, 0.0);
+    group.add(spline);
+
+    // 4. Machined Aluminum 25T Horn Disc with 4 Radial Fasteners + Center Lock Bolt
     if (hasHorn) {
       const hornMat = new THREE.MeshStandardMaterial({
         color: hornColor,
         roughness: 0.22,
         metalness: 0.88,
       });
-      const horn = new THREE.Mesh(new THREE.CylinderGeometry(0.0135, 0.0135, 0.0035, 20), hornMat);
-      horn.position.set(0.012, 0.017, 0.0);
+      const horn = new THREE.Mesh(new THREE.CylinderGeometry(0.0135, 0.0135, 0.0032, 24), hornMat);
+      horn.position.set(0.0115, 0.0195, 0.0);
       group.add(horn);
 
-      // Center lock screw
-      const screwMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.2, metalness: 0.95 });
-      const centerScrew = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.004, 12), screwMat);
-      centerScrew.position.set(0.012, 0.018, 0.0);
+      const centerScrew = new THREE.Mesh(new THREE.CylinderGeometry(0.0028, 0.0028, 0.0042, 12), screwMat);
+      centerScrew.position.set(0.0115, 0.0202, 0.0);
       group.add(centerScrew);
+
+      for (let h = 0; h < 4; h++) {
+        const ha = (h * Math.PI) / 2;
+        const hBolt = new THREE.Mesh(new THREE.CylinderGeometry(0.0013, 0.0013, 0.0038, 8), screwMat);
+        hBolt.position.set(0.0115 + Math.cos(ha) * 0.0092, 0.0198, Math.sin(ha) * 0.0092);
+        group.add(hBolt);
+      }
     }
 
-    // 5. Dual 3-Pin JST Daisy-Chain Wire Connector on motor rear
-    const connMat = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.5 });
-    const socket = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.006, 0.016), connMat);
-    socket.position.set(-0.021, -0.008, 0.0);
+    // 5. Rear Dual 3-Pin JST TTL Bus Ports & 3-Conductor Ribbon Lead
+    const connMat = new THREE.MeshStandardMaterial({ color: 0xe5e7eb, roughness: 0.45 });
+    const socket = new THREE.Mesh(new THREE.BoxGeometry(0.007, 0.0065, 0.017), connMat);
+    socket.position.set(-0.021, -0.0085, 0.0);
     group.add(socket);
 
-    // Mini wiring harness leads (red/black/white)
-    const wireMatR = new THREE.MeshBasicMaterial({ color: 0xef4444 });
-    const wireMatB = new THREE.MeshBasicMaterial({ color: 0x09090b });
-    const wireMatW = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
-
-    const wireR = new THREE.Mesh(new THREE.CylinderGeometry(0.0009, 0.0009, 0.018, 6), wireMatR);
-    wireR.position.set(-0.024, -0.008, 0.004);
-    wireR.rotation.z = Math.PI / 2;
-    group.add(wireR);
-
-    const wireB = new THREE.Mesh(new THREE.CylinderGeometry(0.0009, 0.0009, 0.018, 6), wireMatB);
-    wireB.position.set(-0.024, -0.008, 0.0);
-    wireB.rotation.z = Math.PI / 2;
-    group.add(wireB);
-
-    const wireW = new THREE.Mesh(new THREE.CylinderGeometry(0.0009, 0.0009, 0.018, 6), wireMatW);
-    wireW.position.set(-0.024, -0.008, -0.004);
-    wireW.rotation.z = Math.PI / 2;
-    group.add(wireW);
+    const wireColors = [0xef4444, 0x18181b, 0xf8fafc];
+    wireColors.forEach((wc, idx) => {
+      const wMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.0009, 0.0009, 0.020, 6),
+        new THREE.MeshStandardMaterial({ color: wc, roughness: 0.7 })
+      );
+      wMesh.position.set(-0.026, -0.0085, (idx - 1) * 0.0036);
+      wMesh.rotation.z = Math.PI / 2;
+      group.add(wMesh);
+    });
 
     return group;
+  }
+
+  _createTaperedLinkShape(length, rStart, rEnd, cutout = true) {
+    const shape = new THREE.Shape();
+    shape.absarc(0, 0, rStart, Math.PI * 0.5, Math.PI * 1.5, false);
+    shape.lineTo(length, -rEnd);
+    shape.absarc(length, 0, rEnd, -Math.PI * 0.5, Math.PI * 0.5, false);
+    shape.lineTo(0, rStart);
+
+    if (cutout && length > 0.14) {
+      const hole = new THREE.Path();
+      const x0 = 0.048;
+      const x1 = length - 0.048;
+      const hw0 = rStart * 0.44;
+      const hw1 = rEnd * 0.44;
+      hole.moveTo(x0, hw0);
+      hole.lineTo(x1, hw1);
+      hole.lineTo(x1, -hw1);
+      hole.lineTo(x0, -hw0);
+      hole.closePath();
+      shape.holes.push(hole);
+    }
+    return shape;
+  }
+
+  _createSO101JawMesh(isLeft, frameMat, padMat, metalMat) {
+    const jawGroup = new THREE.Group();
+
+    // Sculpted SO-101 tapered finger profile in X-Z plane (extruded in Y)
+    // Inner gripping face sits toward z = 0 (at local z = -0.004 for left, +0.004 for right)
+    const sign = isLeft ? 1 : -1;
+    const fingerShape = new THREE.Shape();
+    fingerShape.moveTo(-0.044, sign * 0.004);
+    fingerShape.lineTo(0.024, sign * 0.004);
+    fingerShape.lineTo(0.046, sign * 0.006);
+    fingerShape.lineTo(0.046, sign * 0.011);
+    fingerShape.lineTo(0.018, sign * 0.017);
+    fingerShape.lineTo(-0.036, sign * 0.018);
+    fingerShape.lineTo(-0.046, sign * 0.012);
+    fingerShape.closePath();
+
+    const geo = new THREE.ExtrudeGeometry(fingerShape, {
+      depth: 0.032,
+      bevelEnabled: true,
+      bevelThickness: 0.0018,
+      bevelSize: 0.0015,
+      bevelSegments: 2,
+    });
+    // ExtrudeGeometry extrudes along +Z; rotate so shape X->X, shape Y->Z, depth->Y
+    geo.rotateX(Math.PI / 2);
+    geo.translate(0, 0.016, 0);
+
+    const fingerMesh = new THREE.Mesh(geo, frameMat);
+    fingerMesh.castShadow = true;
+    fingerMesh.receiveShadow = true;
+    jawGroup.add(fingerMesh);
+
+    // Machined linear carriage block on back of finger
+    const carriage = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.026, 0.011), metalMat);
+    carriage.position.set(-0.034, 0.0, sign * 0.011);
+    carriage.castShadow = true;
+    jawGroup.add(carriage);
+
+    // Two M3 mounting screws on carriage
+    const screwMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.95, roughness: 0.15 });
+    for (const sy of [-0.008, 0.008]) {
+      const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.0018, 0.0018, 0.014, 10), screwMat);
+      bolt.rotation.x = Math.PI / 2;
+      bolt.position.set(-0.034, sy, sign * 0.011);
+      jawGroup.add(bolt);
+    }
+
+    // Ribbed high-friction TPU/Silicone Gripper Pad on inner face
+    const padBase = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.028, 0.004), padMat);
+    padBase.position.set(0.008, 0.0, -sign * 0.0055);
+    jawGroup.add(padBase);
+
+    for (let g = -2; g <= 2; g++) {
+      const rib = new THREE.Mesh(new THREE.BoxGeometry(0.0032, 0.026, 0.0016), padMat);
+      rib.position.set(0.008 + g * 0.009, 0.0, -sign * 0.0076);
+      jawGroup.add(rib);
+    }
+
+    return jawGroup;
   }
 
   buildRobotArm() {
@@ -644,13 +819,14 @@ class SimCanvas3D {
     root.position.set(-0.28, 0.72, 0.0);
     this.arm.base = root;
 
-    // Materials Palette matching authentic SO-ARM100 / SO-101 3D printed PETG & Hardware
-    const petgDarkMat = new THREE.MeshStandardMaterial({ color: 0x16181d, roughness: 0.7, metalness: 0.12 });
-    const petgAccentMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.48, metalness: 0.22 });
-    const metalMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.88, roughness: 0.22 });
-    const fastenerMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.95, roughness: 0.15 });
-    const rubberMat = new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.92 }); // High-contrast emerald grip pads
-    const hornColor = 0x38bdf8;
+    // Materials Palette matching authentic LeRobot SO-ARM101 two-tone 3D-printed PLA/PETG & CNC Hardware
+    const petgDarkMat = new THREE.MeshStandardMaterial({ color: 0x1b1f27, roughness: 0.58, metalness: 0.14 });
+    const petgWarmMat = new THREE.MeshStandardMaterial({ color: 0xd9dee7, roughness: 0.46, metalness: 0.06 });
+    const petgAccentMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.38, metalness: 0.25 });
+    const metalMat = new THREE.MeshStandardMaterial({ color: 0xb0bac9, metalness: 0.90, roughness: 0.20 });
+    const fastenerMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.95, roughness: 0.14 });
+    const rubberMat = new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.90, metalness: 0.04 });
+    const hornColor = 0xcbd5e1;
 
     // 1. Desk Mount Plate (octagonal with 4 stainless M4 corner bolts)
     const basePlate = new THREE.Mesh(new THREE.CylinderGeometry(0.092, 0.096, 0.016, 8), petgDarkMat);
@@ -735,37 +911,47 @@ class SimCanvas3D {
     this.arm.shoulder = shoulderGroup;
 
     // Upper Arm Link (length 0.38m along local X)
-    // Realistic SO-ARM100 Skeletal Twin-Rail Truss Arm
-    const upperLinkMat = petgDarkMat;
-    const topRail = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.014, 0.042), upperLinkMat);
-    topRail.position.set(0.19, 0.022, 0.0);
-    topRail.castShadow = true;
-    shoulderGroup.add(topRail);
+    // Solid beveled SO-ARM101 tapered 3D-printed body (zero hollow gaps)
+    const upperShape = this._createTaperedLinkShape(0.38, 0.027, 0.023, false);
+    const upperBodyGeo = new THREE.ExtrudeGeometry(upperShape, {
+      depth: 0.040,
+      bevelEnabled: true,
+      bevelThickness: 0.0018,
+      bevelSize: 0.0015,
+      bevelSegments: 2,
+    });
+    const upperBody = new THREE.Mesh(upperBodyGeo, petgWarmMat);
+    upperBody.position.set(0.0, 0.0, -0.020);
+    upperBody.castShadow = true;
+    upperBody.receiveShadow = true;
+    shoulderGroup.add(upperBody);
 
-    const bottomRail = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.014, 0.042), upperLinkMat);
-    bottomRail.position.set(0.19, -0.022, 0.0);
-    bottomRail.castShadow = true;
-    shoulderGroup.add(bottomRail);
-
-    // Diagonal truss reinforcement cross-ribs
-    for (let r = 0; r < 5; r++) {
-      const rx = 0.06 + r * 0.065;
-      const rib = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.032, 0.040), petgAccentMat);
-      rib.position.set(rx, 0.0, 0.0);
-      shoulderGroup.add(rib);
+    // Flush stainless M3 assembly bolts & accent spine along upper arm
+    for (let r = 0; r < 4; r++) {
+      const rx = 0.065 + r * 0.082;
+      const boltPin = new THREE.Mesh(new THREE.CylinderGeometry(0.0032, 0.0032, 0.0445, 12), metalMat);
+      boltPin.rotation.x = Math.PI / 2;
+      boltPin.position.set(rx, (r % 2 === 0 ? 0.013 : -0.013), 0.0);
+      shoulderGroup.add(boltPin);
     }
+    const upperAccentCap = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.005, 0.043), petgAccentMat);
+    upperAccentCap.position.set(0.19, 0.025, 0.0);
+    shoulderGroup.add(upperAccentCap);
 
-    // Flexible cable harness clip routing along upper arm
-    const cableHarness = new THREE.Mesh(new THREE.CylinderGeometry(0.0035, 0.0035, 0.32, 10), new THREE.MeshBasicMaterial({ color: 0x1e293b }));
-    cableHarness.rotation.z = Math.PI / 2;
-    cableHarness.position.set(0.19, 0.030, 0.0);
+    // 3-wire TTL daisy-chain ribbon cable routed along upper arm
+    const cableHarness = new THREE.Mesh(new THREE.BoxGeometry(0.31, 0.003, 0.008), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.8 }));
+    cableHarness.position.set(0.19, 0.029, 0.012);
     shoulderGroup.add(cableHarness);
 
-    // Feetech STS3215 #3 (Elbow Flex Motor) at X=0.38m of upper arm
+    // Feetech STS3215 #3 (Elbow Flex Motor) at X=0.38m + Opposite Bearing Cap
     const servo3 = this._createFeetechSTS3215(true, hornColor);
-    servo3.position.set(0.38, 0.0, 0.034);
+    servo3.position.set(0.38, 0.0, 0.032);
     servo3.rotation.x = Math.PI / 2;
     shoulderGroup.add(servo3);
+    const elbowCap = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.007, 18), metalMat);
+    elbowCap.rotation.x = Math.PI / 2;
+    elbowCap.position.set(0.38, 0.0, -0.027);
+    shoulderGroup.add(elbowCap);
 
     // 4. Elbow Group (at X=0.38m of upper arm)
     const elbowGroup = new THREE.Group();
@@ -773,23 +959,42 @@ class SimCanvas3D {
     shoulderGroup.add(elbowGroup);
     this.arm.elbow = elbowGroup;
 
-    // Forearm Link (length 0.32m along local X)
-    // Sculpted tapered forearm beam
-    const forearmLink = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.038, 0.036), petgDarkMat);
-    forearmLink.position.set(0.16, 0.0, 0.0);
-    forearmLink.castShadow = true;
-    elbowGroup.add(forearmLink);
+    // Forearm Link (length 0.32m along local X) — Solid beveled SO-101 tapered body
+    const forearmShape = this._createTaperedLinkShape(0.32, 0.023, 0.019, false);
+    const forearmBodyGeo = new THREE.ExtrudeGeometry(forearmShape, {
+      depth: 0.034,
+      bevelEnabled: true,
+      bevelThickness: 0.0016,
+      bevelSize: 0.0012,
+      bevelSegments: 2,
+    });
+    const forearmBody = new THREE.Mesh(forearmBodyGeo, petgWarmMat);
+    forearmBody.position.set(0.0, 0.0, -0.017);
+    forearmBody.castShadow = true;
+    forearmBody.receiveShadow = true;
+    elbowGroup.add(forearmBody);
 
-    // Contrast accent spine on forearm
-    const forearmSpine = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.006, 0.038), petgAccentMat);
+    for (let r = 0; r < 3; r++) {
+      const rx = 0.065 + r * 0.092;
+      const fBolt = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.038, 12), metalMat);
+      fBolt.rotation.x = Math.PI / 2;
+      fBolt.position.set(rx, (r % 2 === 0 ? 0.011 : -0.011), 0.0);
+      elbowGroup.add(fBolt);
+    }
+
+    const forearmSpine = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.0045, 0.036), petgAccentMat);
     forearmSpine.position.set(0.16, 0.021, 0.0);
     elbowGroup.add(forearmSpine);
 
-    // Feetech STS3215 #4 (Wrist Pitch Motor) at X=0.32m of forearm
+    // Feetech STS3215 #4 (Wrist Pitch Motor) at X=0.32m + Opposite Bearing Cap
     const servo4 = this._createFeetechSTS3215(true, hornColor);
-    servo4.position.set(0.32, 0.0, 0.028);
+    servo4.position.set(0.32, 0.0, 0.027);
     servo4.rotation.x = Math.PI / 2;
     elbowGroup.add(servo4);
+    const wristCap = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.006, 16), metalMat);
+    wristCap.rotation.x = Math.PI / 2;
+    wristCap.position.set(0.32, 0.0, -0.023);
+    elbowGroup.add(wristCap);
 
     // 5. Wrist Group (at X=0.32m of forearm, pitches in Z)
     const wristGroup = new THREE.Group();
@@ -816,38 +1021,64 @@ class SimCanvas3D {
     this.arm.wristRoll = wristRollGroup;
 
     // Feetech STS3215 #5 (Wrist Roll) Output Horn rotating at X=0.105m
-    const rollHorn = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.006, 24), new THREE.MeshStandardMaterial({ color: hornColor, metalness: 0.85, roughness: 0.25 }));
+    const rollHorn = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.019, 0.019, 0.0065, 24),
+      new THREE.MeshStandardMaterial({ color: hornColor, metalness: 0.88, roughness: 0.22 })
+    );
     rollHorn.rotation.z = Math.PI / 2;
     rollHorn.position.set(0.105, 0.0, 0.0);
     wristRollGroup.add(rollHorn);
 
-    // Palm / Gripper Base Plate (at X = 0.13m)
-    const palm = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.048, 0.074), petgDarkMat);
+    // Palm / Linear Rail Gripper Chassis (at X = 0.13m)
+    const palm = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.044, 0.088), petgDarkMat);
     palm.position.set(0.13, 0.0, 0.0);
     palm.castShadow = true;
     wristRollGroup.add(palm);
     this.arm.palm = palm;
 
-    // Feetech STS3215 #6 (Gripper Drive Motor) mounted on palm
+    // Twin Stainless Linear Guide Rods along Z for parallel jaw carriages
+    for (const ry of [-0.014, 0.014]) {
+      const guideRod = new THREE.Mesh(new THREE.CylinderGeometry(0.0025, 0.0025, 0.102, 12), fastenerMat);
+      guideRod.rotation.x = Math.PI / 2;
+      guideRod.position.set(0.146, ry, 0.0);
+      wristRollGroup.add(guideRod);
+    }
+
+    // Feetech STS3215 #6 (Gripper Drive Motor) + Linkage Bar mounted on palm
     const servo6 = this._createFeetechSTS3215(true, hornColor);
-    servo6.position.set(0.128, -0.018, 0.0);
-    servo6.scale.set(0.75, 0.75, 0.75);
+    servo6.position.set(0.124, -0.022, 0.0);
+    servo6.scale.set(0.76, 0.76, 0.76);
     wristRollGroup.add(servo6);
 
-    // Eye-in-Hand Wrist Camera Pod + Status LED Ring mounted on top of palm
-    const wristPod = new THREE.Mesh(
-      new THREE.BoxGeometry(0.032, 0.018, 0.034),
-      new THREE.MeshStandardMaterial({ color: 0x18181b, metalness: 0.7, roughness: 0.3 })
+    // Eye-in-Hand Wrist Camera PCB + CNC Shroud + Multi-Element Glass Lens
+    const camPcb = new THREE.Mesh(
+      new THREE.BoxGeometry(0.024, 0.004, 0.036),
+      new THREE.MeshStandardMaterial({ color: 0x064e3b, roughness: 0.4, metalness: 0.2 })
     );
-    wristPod.position.set(0.122, 0.032, 0.0);
+    camPcb.position.set(0.122, 0.024, 0.0);
+    wristRollGroup.add(camPcb);
+
+    const wristPod = new THREE.Mesh(
+      new THREE.BoxGeometry(0.028, 0.018, 0.032),
+      new THREE.MeshStandardMaterial({ color: 0x20242c, metalness: 0.65, roughness: 0.32 })
+    );
+    wristPod.position.set(0.124, 0.033, 0.0);
     wristRollGroup.add(wristPod);
 
+    const wristLensBarrel = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0078, 0.0085, 0.009, 18),
+      metalMat
+    );
+    wristLensBarrel.rotation.z = Math.PI / 2;
+    wristLensBarrel.position.set(0.140, 0.033, 0.0);
+    wristRollGroup.add(wristLensBarrel);
+
     const wristLens = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.0065, 0.0065, 0.008, 14),
-      new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.9, roughness: 0.1 })
+      new THREE.CylinderGeometry(0.0055, 0.0055, 0.002, 16),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.95, roughness: 0.06 })
     );
     wristLens.rotation.z = Math.PI / 2;
-    wristLens.position.set(0.139, 0.032, 0.0);
+    wristLens.position.set(0.145, 0.033, 0.0);
     wristRollGroup.add(wristLens);
 
     const statusLedMat = new THREE.MeshStandardMaterial({
@@ -856,8 +1087,8 @@ class SimCanvas3D {
       emissiveIntensity: 1.4,
       roughness: 0.2,
     });
-    const statusLed = new THREE.Mesh(new THREE.SphereGeometry(0.0045, 12, 12), statusLedMat);
-    statusLed.position.set(0.124, 0.042, 0.012);
+    const statusLed = new THREE.Mesh(new THREE.SphereGeometry(0.0038, 12, 12), statusLedMat);
+    statusLed.position.set(0.124, 0.043, 0.011);
     wristRollGroup.add(statusLed);
     this.arm.statusLed = statusLed;
 
@@ -873,32 +1104,16 @@ class SimCanvas3D {
     wristRollGroup.add(wristCam);
     this.wristSensorCam = wristCam;
 
-    // 7. Parallel Gripper Sliding Jaws (JAW_LENGTH = 0.095m, centered at X = 0.18m matching TCP)
-    const jawGeo = new THREE.BoxGeometry(0.095, 0.036, 0.012);
-
-    // Left Jaw
-    const jawLeft = new THREE.Mesh(jawGeo, petgDarkMat);
+    // 7. Authentic SO-101 Sculpted Parallel Gripper Clamps (centered at X = 0.18m matching TCP)
+    const jawLeft = this._createSO101JawMesh(true, petgWarmMat, rubberMat, metalMat);
     jawLeft.position.set(0.18, 0.0, 0.045);
-    jawLeft.castShadow = true;
     wristRollGroup.add(jawLeft);
     this.arm.jawLeft = jawLeft;
 
-    // Left Jaw Rubber Gripper Pad
-    const padLeft = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.028, 0.004), rubberMat);
-    padLeft.position.set(0.0, 0.0, -0.008);
-    jawLeft.add(padLeft);
-
-    // Right Jaw
-    const jawRight = new THREE.Mesh(jawGeo, petgDarkMat);
+    const jawRight = this._createSO101JawMesh(false, petgWarmMat, rubberMat, metalMat);
     jawRight.position.set(0.18, 0.0, -0.045);
-    jawRight.castShadow = true;
     wristRollGroup.add(jawRight);
     this.arm.jawRight = jawRight;
-
-    // Right Jaw Rubber Gripper Pad
-    const padRight = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.028, 0.004), rubberMat);
-    padRight.position.set(0.0, 0.0, 0.008);
-    jawRight.add(padRight);
 
     // 8. TCP Glowing Indicator (mid-finger pinch point: at X = 0.18m, exactly at pad center)
     const tcpGroup = new THREE.Group();

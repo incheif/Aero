@@ -605,6 +605,9 @@ document.addEventListener('DOMContentLoaded', () => {
     if (window.workspaceMgr) {
       window.workspaceMgr.updateTelemetryHUD(data);
     }
+    if (data.scenario && typeof updateScenarioButton === 'function') {
+      updateScenarioButton(data.scenario);
+    }
 
     // 2. Update Header FPS & Ticks
     const fpsEl = document.getElementById('fps-metric');
@@ -1842,8 +1845,37 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.getElementById('btn-rest-header')?.addEventListener('click', triggerRestArm);
   document.getElementById('btn-rest-main')?.addEventListener('click', triggerRestArm);
+  let currentScenario = 'cubes';
+  function updateScenarioButton(scenario) {
+    currentScenario = scenario === 'mixed' ? 'mixed' : 'cubes';
+    const lbl = document.getElementById('scenario-toggle-label');
+    if (lbl) lbl.innerText = currentScenario === 'mixed' ? 'Cubes Mode' : 'Mixed Shapes';
+  }
+
+  async function toggleScenarioMode() {
+    const btn = document.getElementById('btn-scenario-toggle');
+    if (btn) btn.disabled = true;
+    const next = currentScenario === 'mixed' ? 'cubes' : 'mixed';
+    try {
+      const res = await sessionFetch('/api/sim/scenario', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scenario: next, randomize: false })
+      });
+      const data = await res.json();
+      if (data.status === 'ok') {
+        updateScenarioButton(data.scenario);
+      }
+    } catch (err) {
+      console.error('Error switching scenario:', err);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
   document.getElementById('btn-randomize-main')?.addEventListener('click', triggerRandomizeLayout);
   document.getElementById('btn-nudge-block')?.addEventListener('click', triggerNudgeBlock);
+  document.getElementById('btn-scenario-toggle')?.addEventListener('click', toggleScenarioMode);
   document.getElementById('btn-reset')?.addEventListener('click', triggerRestArm);
 
   document.getElementById('btn-reset-cost')?.addEventListener('click', async () => {

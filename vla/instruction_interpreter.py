@@ -98,7 +98,7 @@ NON_EXISTENT_OBJECTS = [
     "cup", "coffee", "mug", "apple", "banana", "fruit", "glass", "bottle",
     "pen", "pencil", "knife", "fork", "spoon", "plate", "bowl", "book",
     "laptop", "phone", "sponge", "box", "can", "chair", "wrench", "tool",
-    "hammer", "scissors", "paper", "cardboard", "ball", "sphere", "cylinder",
+    "hammer", "scissors", "paper", "cardboard",
     "coin", "shoe", "cloth", "car", "keys", "wallet", "mirror"
 ]
 
@@ -772,7 +772,14 @@ class InstructionInterpreter:
         # -------------------------------------------------------------
         # 8C. PYRAMID ASSEMBLY (Multi-Contact Stepped / Square / 6-Block Pyramid)
         # -------------------------------------------------------------
-        if any(w in cmd for w in ("pyramid", "pyramind", "stepped tower", "triangle tower", "triangular tower", "pyramidal")):
+        _has_rel_prep = bool(re.search(
+            r"\b(on\s+top\s+of|onto|on\s+to|above|atop|between|to\s+the\s+left\s+of|left\s+of|"
+            r"to\s+the\s+right\s+of|right\s+of|in\s+front\s+of|behind|next\s+to|beside|adjacent\s+to|alongside)\b",
+            cmd,
+        ))
+        if any(w in cmd for w in ("pyramid", "pyramind", "stepped tower", "triangle tower", "triangular tower", "pyramidal")) and (
+            not _has_rel_prep or any(w in cmd for w in ("build", "make", "assemble", "create", "block pyramid", "cube pyramid", "square pyramid", "stepped"))
+        ):
             is_6_block = any(w in cmd for w in ("6 block", "6-block", "6 cube", "6-cube", "six block", "six cube", "6 blocks", "six blocks", "3 tier", "3-tier", "three tier", "3 layer", "3-layer"))
             is_5_block = any(w in cmd for w in ("5 block", "5-block", "5 cube", "5-cube", "five block", "five cube", "all 5", "square pyramid", "4 base"))
             if is_6_block:
@@ -993,13 +1000,21 @@ class InstructionInterpreter:
         # -------------------------------------------------------------
         # 8F. RELATIVE PLACEMENT (on top of, next to, beside, left/right/between)
         # -------------------------------------------------------------
-        if not any(w in cmd for w in ("tower", "pyramid", "layer", "tier", "structure", "wall", "distinct", "stair", "target pad", "target zone", "landing pad")):
+        _is_structure_cmd = any(w in cmd for w in ("tower", "layer", "tier", "structure", "wall", "distinct", "stair", "target pad", "target zone", "landing pad")) or (
+            "pyramid" in cmd and any(w in cmd for w in ("build", "make", "assemble", "create", "block pyramid", "cube pyramid", "square pyramid", "stepped"))
+        )
+        if not _is_structure_cmd:
             rel_tokens = [
+                ("yellow sphere", "block_yellow"), ("yellow ball", "block_yellow"),
+                ("orange pyramid", "block_orange"),
+                ("green disk", "block_emerald"), ("green disc", "block_emerald"),
+                ("blue disk", "block_cyan"), ("blue disc", "block_cyan"),
+                ("red cube", "block_magenta"), ("purple cube", "block_purple"),
                 ("crimson", "block_magenta"), ("magenta", "block_magenta"), ("red", "block_magenta"),
                 ("light blue", "block_cyan"), ("cobalt", "block_cyan"), ("cyan", "block_cyan"), ("blue", "block_cyan"),
-                ("yellow", "block_yellow"), ("gold", "block_yellow"),
-                ("emerald", "block_emerald"), ("green", "block_emerald"),
-                ("orange", "block_orange"),
+                ("yellow", "block_yellow"), ("gold", "block_yellow"), ("sphere", "block_yellow"), ("ball", "block_yellow"),
+                ("emerald", "block_emerald"), ("green", "block_emerald"), ("disk", "block_emerald"), ("disc", "block_emerald"),
+                ("orange", "block_orange"), ("pyramid", "block_orange"),
                 ("purple", "block_purple"), ("violet", "block_purple"),
             ]
             rel_mentions = []
@@ -1017,7 +1032,7 @@ class InstructionInterpreter:
 
             rel_match = re.search(
                 r"\b(on\s+top\s+of|onto|on\s+to|above|atop|between|to\s+the\s+left\s+of|left\s+of|"
-                r"to\s+the\s+right\s+of|right\s+of|in\s+front\s+of|behind|next\s+to|beside|adjacent\s+to|alongside)\b",
+                r"to\s+the\s+right\s+of|right\s+of|in\s+front\s+of|behind|back\s+of|next\s+to|beside|adjacent\s+to|alongside)\b",
                 cmd,
             )
             if len(rel_ids) >= 2 and rel_match and any(ms > rel_match.start() for ms, _, _ in rel_mentions):
@@ -1026,6 +1041,19 @@ class InstructionInterpreter:
                 subj_name = AVAILABLE_BLOCKS.get(subj_id, {}).get("name", subj_id)
                 anchor_names = [AVAILABLE_BLOCKS.get(a, {}).get("name", a) for a in anchor_ids]
                 rel_label = rel_match.group(1)
+                if re.search(r"\b(on\s+top\s+of|onto|on\s+to|above|atop)\b", rel_label):
+                    after_rel = cmd[rel_match.end():]
+                    if re.search(r"\b(sphere|ball|pyramid)\b", after_rel):
+                        return {
+                            "is_possible": False,
+                            "status": "IMPOSSIBLE",
+                            "action_type": "REJECTED",
+                            "reason": (
+                                f"❌ Not Possible: Cannot stack an object on top of {anchor_names[0]} — "
+                                "a sphere or pointed pyramid has no flat top support surface."
+                            ),
+                            "thought": f"Command rejected: {anchor_names[0]} has non-stackable geometry.",
+                        }
                 return {
                     "is_possible": True,
                     "status": "OK",

@@ -99,6 +99,12 @@ class PrimitiveSkillExecutor:
 
             bx, by, bz = (float(v) for v in block_entry["position"])
             tx, ty, tz = (float(v) for v in target_slot)
+            obj_shape = str(block_entry.get("shape", "cube"))
+            obj_height = float(block_entry.get("height", 0.055))
+            if obj_shape == "disk":
+                pick_offset = min(0.012, obj_height * 0.52)
+            else:
+                pick_offset = min(0.0245, obj_height * 0.445)
 
             # 1. Select collision-free place pose & height above existing stack
             place_plan = choose_collision_free_place(
@@ -109,6 +115,7 @@ class PrimitiveSkillExecutor:
                 disallow_configs=disallow_place_configs or (),
                 preferred_rolls=preferred_rolls,
                 preferred_pitches=preferred_pitches,
+                pick_offset=pick_offset,
             )
             place_pitch = place_plan["pitch"]
             place_roll = place_plan["wrist_roll"]
@@ -201,7 +208,7 @@ class PrimitiveSkillExecutor:
             bias_x, bias_z = grasp_plan["bias_xz"]
             pick_x = bx + bias_x
             pick_z = bz + bias_z
-            pick_y = by + 0.0245
+            pick_y = by + pick_offset
             pick_hover_y = min(1.095, max(SAFE_HOVER_Y, grasp_plan["hover_y"]) + extra_hover_offset)
             pick_pitches = self._build_pitch_list(pick_pitch, PICK_PITCH_CANDIDATES)
 

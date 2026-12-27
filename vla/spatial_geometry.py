@@ -468,15 +468,22 @@ class SpatialGeometryEngine:
         cmd = (instruction or "").lower().strip()
         if not cmd:
             return None
-        if any(w in cmd for w in ("tower", "pyramid", "layer", "tier", "structure", "wall", "distinct", "target pad", "target zone", "landing pad")):
+        if any(w in cmd for w in ("tower", "layer", "tier", "structure", "wall", "distinct", "target pad", "target zone", "landing pad")):
+            return None
+        if "pyramid" in cmd and any(w in cmd for w in ("build", "make", "assemble", "create", "block pyramid", "cube pyramid", "square pyramid", "stepped")):
             return None
 
         color_tokens = [
+            ("yellow sphere", "block_yellow"), ("yellow ball", "block_yellow"),
+            ("orange pyramid", "block_orange"),
+            ("green disk", "block_emerald"), ("green disc", "block_emerald"),
+            ("blue disk", "block_cyan"), ("blue disc", "block_cyan"),
+            ("red cube", "block_magenta"), ("purple cube", "block_purple"),
             ("crimson", "block_magenta"), ("magenta", "block_magenta"), ("red", "block_magenta"),
             ("light blue", "block_cyan"), ("cobalt", "block_cyan"), ("cyan", "block_cyan"), ("blue", "block_cyan"),
-            ("yellow", "block_yellow"), ("gold", "block_yellow"),
-            ("emerald", "block_emerald"), ("green", "block_emerald"),
-            ("orange", "block_orange"),
+            ("yellow", "block_yellow"), ("gold", "block_yellow"), ("sphere", "block_yellow"), ("ball", "block_yellow"),
+            ("emerald", "block_emerald"), ("green", "block_emerald"), ("disk", "block_emerald"), ("disc", "block_emerald"),
+            ("orange", "block_orange"), ("pyramid", "block_orange"),
             ("purple", "block_purple"), ("violet", "block_purple"),
         ]
 
@@ -520,11 +527,16 @@ class SpatialGeometryEngine:
             return None
 
         pos_map: Dict[str, Tuple[float, float, float]] = {}
+        meta_map: Dict[str, Dict[str, Any]] = {}
         for b in current_blocks:
             bid = b.id if hasattr(b, "id") else b.get("id")
             pos = b.position if hasattr(b, "position") else b.get("position", (0.0, 0.0, 0.0))
+            b_height = float(getattr(b, "height", b.get("height", CUBE_SIZE) if isinstance(b, dict) else CUBE_SIZE))
+            b_shape = str(getattr(b, "shape", b.get("shape", "cube") if isinstance(b, dict) else "cube"))
+            b_stackable = bool(getattr(b, "stackable_top", b.get("stackable_top", True) if isinstance(b, dict) else True))
             if bid:
                 pos_map[bid] = (float(pos[0]), float(pos[1]), float(pos[2]))
+                meta_map[bid] = {"height": b_height, "shape": b_shape, "stackable_top": b_stackable}
 
         subject_id = ordered_ids[0]
         anchor_id = ordered_ids[1]
@@ -532,7 +544,9 @@ class SpatialGeometryEngine:
             return None
 
         ax, ay, az = pos_map[anchor_id]
-        y0 = TABLE_TOP_Y + CUBE_HALF
+        subj_h = meta_map[subject_id]["height"]
+        anch_meta = meta_map[anchor_id]
+        y0 = TABLE_TOP_Y + (subj_h * 0.5)
         step_sep = CUBE_SIZE + 0.015  # 70mm safe side-by-side separation for jaws
 
         if rel_between:
@@ -549,9 +563,10 @@ class SpatialGeometryEngine:
                 }
 
         if rel_top:
-            target_slot = clamp_to_reach(ax, ay + CUBE_SIZE, az)
-            # Keep exact XZ of anchor even near boundary if reachable
-            target_slot = (ax, ay + CUBE_SIZE, az)
+            if not anch_meta["stackable_top"] or anch_meta["shape"] in ("sphere", "pyramid"):
+                return None
+            target_y = ay + (anch_meta["height"] * 0.5) + (subj_h * 0.5)
+            target_slot = (ax, target_y, az)
             return {
                 "subject_id": subject_id,
                 "anchor_ids": [anchor_id],

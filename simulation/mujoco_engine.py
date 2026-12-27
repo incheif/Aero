@@ -7,6 +7,7 @@ Conforms to the exact API and snapshot format of RobotArmSimulation.
 
 import math
 import copy
+import random
 from typing import Dict, List, Tuple, Optional, Any
 import numpy as np
 
@@ -28,6 +29,12 @@ from .constants import (
     BLOCK_MASS,
     BLOCK_FRICTION,
     BLOCK_SPAWNS,
+    MIXED_SHAPE_SPAWNS,
+    DISK_RADIUS,
+    DISK_HEIGHT,
+    SPHERE_RADIUS,
+    PYRAMID_HEIGHT,
+    PYRAMID_RADIUS,
     generate_random_block_spawns,
     STACK_ORIGIN,
     STACK_ORIGIN_A,
@@ -63,6 +70,7 @@ from .kinematics import (
     quat_conjugate,
     quat_mul,
 )
+from .actuator_model import ActuatorModel
 
 def _generate_octahedral_rotations():
     import itertools
@@ -156,6 +164,7 @@ class MujocoSimulation:
         self.last_released_id: Optional[str] = None
 
         # Blocks tracking
+        self.scenario: str = "cubes"
         self.blocks: Dict[str, PhysicsBlock] = {}
         for spawn in BLOCK_SPAWNS:
             self.blocks[spawn["id"]] = PhysicsBlock(
@@ -163,14 +172,20 @@ class MujocoSimulation:
                 name=spawn["name"],
                 color=spawn["color"],
                 color_rgb=spawn["color_rgb"],
-                pos=spawn["position"]
+                pos=spawn["position"],
+                shape=spawn.get("shape", "cube"),
+                height=spawn.get("height", CUBE_SIZE),
+                stackable_top=spawn.get("stackable_top", True),
             )
 
         # Telemetry & Playground Verification
         self.torque_tracker = TorqueTracker()
+        self.actuator_model = ActuatorModel()
         self.stability_validator = StabilityValidator()
         self.active_task_blocks: Optional[List[str]] = None
         self.active_task_targets: Optional[Dict[str, List[float]]] = None
+        self.domain_randomization: bool = False
+        self.last_domain_params: Dict[str, float] = {"friction_scale": 1.0, "mass_scale": 1.0}
 
         # Build and compile MuJoCo model
         self._init_mujoco_model()
@@ -234,14 +249,25 @@ class MujocoSimulation:
             '',
         ]
 
-        # Add the six configured tabletop blocks with freejoints
-        for spawn in BLOCK_SPAWNS:
+        # Add the six configured tabletop objects with freejoints (shape-aware)
+        spawns = MIXED_SHAPE_SPAWNS if self.scenario == "mixed" else BLOCK_SPAWNS
+        for spawn in spawns:
             b_id = spawn["id"]
             p = spawn["position"]
+            shape = spawn.get("shape", "cube")
             r, g, b = [c / 255.0 for c in spawn["color_rgb"]]
             lines.append(f'    <body name="{b_id}" pos="{p[0]} {p[1]} {p[2]}">')
             lines.append(f'      <freejoint name="{b_id}_joint"/>')
-            lines.append(f'      <geom name="{b_id}_geom" type="box" size="{CUBE_HALF} {CUBE_HALF} {CUBE_HALF}" mass="{BLOCK_MASS}" friction="1.8 0.05 0.005" rgba="{r:.3f} {g:.3f} {b:.3f} 1"/>')
+            if shape == "disk":
+                lines.append(f'      <geom name="{b_id}_geom" type="cylinder" size="{DISK_RADIUS} {DISK_HEIGHT * 0.5}" quat="0.7071068 0.7071068 0 0" mass="{BLOCK_MASS * 0.75:.3f}" friction="1.8 0.05 0.005" rgba="{r:.3f} {g:.3f} {b:.3f} 1"/>')
+            elif shape == "sphere":
+                lines.append(f'      <geom name="{b_id}_geom" type="sphere" size="{SPHERE_RADIUS}" mass="{BLOCK_MASS * 0.75:.3f}" friction="1.4 0.03 0.002" rgba="{r:.3f} {g:.3f} {b:.3f} 1"/>')
+            elif shape == "pyramid":
+                # Stepped pyramid geoms (wide base + narrow apex cap)
+                lines.append(f'      <geom name="{b_id}_geom" type="box" pos="0 {-PYRAMID_HEIGHT * 0.25:.4f} 0" size="{CUBE_HALF} {PYRAMID_HEIGHT * 0.25:.4f} {CUBE_HALF}" mass="{BLOCK_MASS * 0.7:.3f}" friction="1.8 0.05 0.005" rgba="{r:.3f} {g:.3f} {b:.3f} 1"/>')
+                lines.append(f'      <geom name="{b_id}_cap" type="box" pos="0 {PYRAMID_HEIGHT * 0.22:.4f} 0" size="{CUBE_HALF * 0.45:.4f} {PYRAMID_HEIGHT * 0.22:.4f} {CUBE_HALF * 0.45:.4f}" mass="{BLOCK_MASS * 0.25:.3f}" friction="1.8 0.05 0.005" rgba="{r:.3f} {g:.3f} {b:.3f} 1"/>')
+            else:
+                lines.append(f'      <geom name="{b_id}_geom" type="box" size="{CUBE_HALF} {CUBE_HALF} {CUBE_HALF}" mass="{BLOCK_MASS}" friction="1.8 0.05 0.005" rgba="{r:.3f} {g:.3f} {b:.3f} 1"/>')
             lines.append('    </body>')
 
         lines.append('  </worldbody>')
@@ -305,7 +331,20 @@ class MujocoSimulation:
         mujoco.mj_forward(self.model, self.data)
 
     def reset_blocks(self, randomize: bool = False):
-        spawns = generate_random_block_spawns() if randomize else BLOCK_SPAWNS
+        base_spawns = MIXED_SHAPE_SPAWNS if self.scenario == "mixed" else BLOCK_SPAWNS
+        if randomize:
+            rand_spawns = generate_random_block_spawns()
+            rand_by_id = {s["id"]: s for s in rand_spawns}
+            spawns = []
+            for base in base_spawns:
+                entry = dict(base)
+                if base["id"] in rand_by_id:
+                    rp = rand_by_id[base["id"]]["position"]
+                    h = float(base.get("height", CUBE_SIZE))
+                    entry["position"] = [rp[0], TABLE_TOP_Y + h * 0.5 + 0.004, rp[2]]
+                spawns.append(entry)
+        else:
+            spawns = base_spawns
         for spawn in spawns:
             b_id = spawn["id"]
             pos = spawn["position"]
@@ -322,6 +361,10 @@ class MujocoSimulation:
 
             if b_id in self.blocks:
                 b = self.blocks[b_id]
+                b.name = spawn["name"]
+                b.shape = spawn.get("shape", "cube")
+                b.height = float(spawn.get("height", CUBE_SIZE))
+                b.stackable_top = bool(spawn.get("stackable_top", True))
                 b.position = list(pos)
                 b.rotation = [0.0, 0.0, 0.0, 1.0]
                 b.velocity = [0.0, 0.0, 0.0]
@@ -374,7 +417,10 @@ class MujocoSimulation:
         rot = [float(x), float(y), float(z), float(w)]
         return {"position": pos, "rotation": rot}
 
-    def reset(self, randomize: bool = False):
+    def reset(self, randomize: bool = False, scenario: Optional[str] = None):
+        if scenario in ("cubes", "mixed") and scenario != self.scenario:
+            self.scenario = scenario
+            self._init_mujoco_model()
         self.tick = 0
         self.joints = copy.deepcopy(DEFAULT_JOINTS)
         self.joint_targets = copy.deepcopy(DEFAULT_JOINTS)
@@ -389,7 +435,106 @@ class MujocoSimulation:
         self.reset_blocks(randomize=randomize)
         self._sync_arm_to_mujoco()
         self.torque_tracker.reset()
+        self.actuator_model.reset()
         self.stability_validator.reset()
+        if self.domain_randomization:
+            self.apply_domain_randomization()
+
+    def set_scenario(self, scenario: str = "cubes", randomize: bool = False):
+        clean = "mixed" if scenario == "mixed" else "cubes"
+        if clean != self.scenario:
+            self.scenario = clean
+            self._init_mujoco_model()
+        self.reset(randomize=randomize)
+
+    def apply_domain_randomization(
+        self,
+        friction_scale: Optional[float] = None,
+        mass_scale: Optional[float] = None,
+    ) -> Dict[str, float]:
+        """Randomizes MuJoCo cube friction and mass within realistic physical bounds."""
+        f_scale = float(friction_scale) if friction_scale is not None else random.uniform(0.75, 1.25)
+        m_scale = float(mass_scale) if mass_scale is not None else random.uniform(0.80, 1.25)
+        for b_id in self.blocks:
+            gid = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_GEOM, f"{b_id}_geom")
+            if gid >= 0:
+                self.model.geom_friction[gid][0] = BLOCK_FRICTION[0] * f_scale
+            bid_mj = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_BODY, b_id)
+            if bid_mj >= 0:
+                self.model.body_mass[bid_mj] = BLOCK_MASS * m_scale
+        mujoco.mj_forward(self.model, self.data)
+        self.last_domain_params = {
+            "friction_scale": round(f_scale, 3),
+            "mass_scale": round(m_scale, 3),
+        }
+        return dict(self.last_domain_params)
+
+    def nudge_random_block(self, block_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        """
+        Shift a tabletop, ungrasped block by 4.5-7.5 cm within safe reachable bounds
+        to test live closed-loop re-perception and disturbance recovery.
+        """
+        candidates = [
+            b for b in self.blocks.values()
+            if not b.is_grasped
+            and (block_id is None or b.id == block_id)
+            and b.position[1] <= TABLE_TOP_Y + CUBE_HALF + 0.015
+            and not any(other.supported_by == b.id for other in self.blocks.values())
+        ]
+        if not candidates:
+            candidates = [
+                b for b in self.blocks.values()
+                if not b.is_grasped and (block_id is None or b.id == block_id)
+            ]
+        if not candidates:
+            return None
+
+        order = list(candidates)
+        random.shuffle(order)
+        min_x = max(-0.26, -TABLE_HALF_EXTENTS[0] + CUBE_HALF + 0.06)
+        max_x = min(0.28, TABLE_HALF_EXTENTS[0] - CUBE_HALF - 0.06)
+        min_z = max(-0.28, -TABLE_HALF_EXTENTS[2] + CUBE_HALF + 0.06)
+        max_z = min(0.28, TABLE_HALF_EXTENTS[2] - CUBE_HALF - 0.06)
+
+        target = None
+        old_pos = None
+        chosen_xz = None
+        for cand in order:
+            for _ in range(25):
+                angle = random.uniform(0.0, 2.0 * math.pi)
+                dist = random.uniform(0.045, 0.075)
+                nx = clamp(cand.position[0] + math.cos(angle) * dist, min_x, max_x)
+                nz = clamp(cand.position[2] + math.sin(angle) * dist, min_z, max_z)
+                if math.hypot(nx, nz) < 0.14:
+                    continue
+                overlaps = any(
+                    other.id != cand.id
+                    and abs(other.position[1] - cand.position[1]) < CUBE_SIZE
+                    and math.hypot(other.position[0] - nx, other.position[2] - nz) < (CUBE_SIZE * 1.45)
+                    for other in self.blocks.values()
+                )
+                if not overlaps:
+                    target = cand
+                    old_pos = [round(v, 4) for v in cand.position]
+                    chosen_xz = (nx, nz)
+                    break
+            if chosen_xz is not None:
+                break
+
+        if target is None or chosen_xz is None:
+            return None
+
+        new_pos = [round(chosen_xz[0], 4), target.position[1], round(chosen_xz[1], 4)]
+        self.set_block_pose(target.id, new_pos, target.rotation)
+        target.velocity = [0.0, 0.0, 0.0]
+        target.supported_by = None
+        mujoco.mj_forward(self.model, self.data)
+        return {
+            "block_id": target.id,
+            "name": target.name,
+            "old_position": old_pos,
+            "new_position": [round(v, 4) for v in target.position],
+        }
 
     def set_active_task(self, block_ids: Optional[List[str]] = None, targets: Optional[Dict[str, List[float]]] = None):
         self.active_task_blocks = block_ids
@@ -700,6 +845,12 @@ class MujocoSimulation:
 
         # Sample joint torque / kinematic effort telemetry
         self.torque_tracker.sample(prev_joints, self.joints)
+        self.actuator_model.sample(
+            prev_joints,
+            self.joints,
+            dt=dt,
+            has_grasped_block=bool(self.grasped_block_id),
+        )
 
         # Enforce solid arm-to-block impassability (blocks cannot be passed through by the arm)
         fk = self._enforce_arm_block_impassability(prev_joints)
@@ -752,7 +903,8 @@ class MujocoSimulation:
 
                     # Propagate TCP movement to held block using invariant relative transform
                     new_pos = vec_add(tcp_pos, quat_rotate_vec(tcp_rot, self.grasp_relative_pos))
-                    new_pos = (new_pos[0], max(TABLE_TOP_Y + CUBE_HALF, new_pos[1]), new_pos[2])
+                    held_half = self.blocks[self.grasped_block_id].height * 0.5
+                    new_pos = (new_pos[0], max(TABLE_TOP_Y + held_half, new_pos[1]), new_pos[2])
                     new_rot = quat_mul(tcp_rot, self.grasp_relative_rot)
 
                     # Update MuJoCo rigid-body qpos directly
@@ -811,10 +963,10 @@ class MujocoSimulation:
 
         # Grounding & velocity regulation for ungrasped tabletop blocks (heavy 350g, no flying)
         half_x_bound, _, half_z_bound = TABLE_HALF_EXTENTS
-        min_table_y_check = TABLE_TOP_Y + CUBE_HALF
         for b_id_chk, block_chk in self.blocks.items():
             if block_chk.is_grasped:
                 continue
+            min_table_y_check = TABLE_TOP_Y + (block_chk.height * 0.5)
             adr_chk = self.joint_indices[b_id_chk]
             qp_chk = adr_chk["qpos_adr"]
             qv_chk = adr_chk["qvel_adr"]
@@ -847,7 +999,6 @@ class MujocoSimulation:
         # 4. Read back block states from MuJoCo and update PhysicsBlock records
         half_x, _, half_z = TABLE_HALF_EXTENTS
         margin = TABLE_WALL_HALF_THICKNESS + CUBE_HALF
-        min_table_y = TABLE_TOP_Y + CUBE_HALF
 
         contacts = self.get_contact_info()
         contact_geoms = set()
@@ -868,6 +1019,7 @@ class MujocoSimulation:
             raw_vel = self.data.qvel[qv : qv + 3].tolist()
 
             # Convert quaternion (w, x, y, z) -> (x, y, z, w) for Three.js
+            min_table_y = TABLE_TOP_Y + (block.height * 0.5)
             block.position = [
                 clamp(raw_pos[0], -half_x + margin, half_x - margin),
                 max(min_table_y, raw_pos[1]),
@@ -907,6 +1059,9 @@ class MujocoSimulation:
             blocks_data.append({
                 "id": b.id,
                 "name": b.name,
+                "shape": b.shape,
+                "height": round(b.height, 4),
+                "stackable_top": b.stackable_top,
                 "color": b.color,
                 "position": [round(p, 4) for p in b.position],
                 "rotation": [round(r, 4) for r in b.rotation],
@@ -941,6 +1096,7 @@ class MujocoSimulation:
 
         return {
             "tick": self.tick,
+            "scenario": self.scenario,
             "joints": {k: round(v, 4) for k, v in self.joints.items()},
             "joint_targets": {k: round(v, 4) for k, v in self.joint_targets.items()},
             "arm": fk,
@@ -950,6 +1106,7 @@ class MujocoSimulation:
             },
             "blocks": blocks_data,
             "grasped_block_id": self.grasped_block_id,
+            "actuators": self.actuator_model.get_telemetry(),
             "target_zone": {
                 "position": STACK_ORIGIN,
                 "radius": STACK_TOLERANCE,

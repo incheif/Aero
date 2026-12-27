@@ -20,6 +20,7 @@ from .constants import (
     BLOCK_MASS,
     BLOCK_FRICTION,
     BLOCK_SPAWNS,
+    MIXED_SHAPE_SPAWNS,
     generate_random_block_spawns,
     STACK_ORIGIN,
     STACK_ORIGIN_A,
@@ -59,7 +60,17 @@ def make_upright_quaternion(q: Tuple[float, float, float, float] | List[float]) 
     return [0.0, float(math.sin(half)), 0.0, float(math.cos(half))]
 
 class PhysicsBlock:
-    def __init__(self, block_id: str, name: str, color: str, color_rgb: Tuple[int, int, int], pos: List[float]):
+    def __init__(
+        self,
+        block_id: str,
+        name: str,
+        color: str,
+        color_rgb: Tuple[int, int, int],
+        pos: List[float],
+        shape: str = "cube",
+        height: float = CUBE_SIZE,
+        stackable_top: bool = True,
+    ):
         self.id = block_id
         self.name = name
         self.color = color
@@ -69,12 +80,24 @@ class PhysicsBlock:
         self.is_placed: bool = False
         self.velocity = [0.0, 0.0, 0.0]
         self.mass: float = BLOCK_MASS
+        self.shape = shape
+        self.height = float(height)
+        self.stackable_top = bool(stackable_top)
         self.is_grasped = False
         self.stacked_layer: Optional[int] = None
         self.supported_by: Optional[str] = None
 
     def clone(self) -> 'PhysicsBlock':
-        b = PhysicsBlock(self.id, self.name, self.color, self.color_rgb, list(self.position))
+        b = PhysicsBlock(
+            self.id,
+            self.name,
+            self.color,
+            self.color_rgb,
+            list(self.position),
+            shape=self.shape,
+            height=self.height,
+            stackable_top=self.stackable_top,
+        )
         b.rotation = list(self.rotation)
         b.velocity = list(self.velocity)
         b.is_grasped = self.is_grasped
@@ -96,6 +119,7 @@ class RobotArmSimulation:
         self.release_cooldown_ticks: int = 0
 
         # Blocks
+        self.scenario: str = "cubes"
         self.blocks: Dict[str, PhysicsBlock] = {}
         self.reset_blocks()
 
@@ -106,30 +130,52 @@ class RobotArmSimulation:
         self.active_task_blocks: Optional[List[str]] = None
         self.active_task_targets: Optional[Dict[str, List[float]]] = None
 
-    def reset_blocks(self, randomize: bool = False):
+    def reset_blocks(self, randomize: bool = False, scenario: Optional[str] = None):
+        if scenario in ("cubes", "mixed"):
+            self.scenario = scenario
         self.blocks.clear()
-        spawns = generate_random_block_spawns() if randomize else BLOCK_SPAWNS
+        base_spawns = MIXED_SHAPE_SPAWNS if self.scenario == "mixed" else BLOCK_SPAWNS
+        if randomize:
+            rand_spawns = generate_random_block_spawns()
+            rand_by_id = {s["id"]: s for s in rand_spawns}
+            spawns = []
+            for base in base_spawns:
+                entry = dict(base)
+                if base["id"] in rand_by_id:
+                    rp = rand_by_id[base["id"]]["position"]
+                    h = float(base.get("height", CUBE_SIZE))
+                    entry["position"] = [rp[0], TABLE_TOP_Y + h * 0.5 + 0.004, rp[2]]
+                spawns.append(entry)
+        else:
+            spawns = base_spawns
+
         for spawn in spawns:
             self.blocks[spawn["id"]] = PhysicsBlock(
                 block_id=spawn["id"],
                 name=spawn["name"],
                 color=spawn["color"],
                 color_rgb=spawn["color_rgb"],
-                pos=spawn["position"]
+                pos=spawn["position"],
+                shape=spawn.get("shape", "cube"),
+                height=spawn.get("height", CUBE_SIZE),
+                stackable_top=spawn.get("stackable_top", True),
             )
         self.grasped_block_id = None
 
-    def reset(self, randomize: bool = False):
+    def reset(self, randomize: bool = False, scenario: Optional[str] = None):
         self.tick = 0
         self.joints = copy.deepcopy(DEFAULT_JOINTS)
         self.joint_targets = copy.deepcopy(DEFAULT_JOINTS)
         self.gripper_target = 0.0
         self.active_task_blocks = None
         self.active_task_targets = None
-        self.reset_blocks(randomize=randomize)
+        self.reset_blocks(randomize=randomize, scenario=scenario)
         self.torque_tracker.reset()
         self.actuator_model.reset()
         self.stability_validator.reset()
+
+    def set_scenario(self, scenario: str = "cubes", randomize: bool = False):
+        self.reset(randomize=randomize, scenario=scenario)
 
     def set_active_task(self, block_ids: Optional[List[str]] = None, targets: Optional[Dict[str, List[float]]] = None):
         self.active_task_blocks = block_ids
@@ -653,6 +699,9 @@ class RobotArmSimulation:
             blocks_data.append({
                 "id": b.id,
                 "name": b.name,
+                "shape": b.shape,
+                "height": round(b.height, 4),
+                "stackable_top": b.stackable_top,
                 "color": b.color,
                 "position": [round(p, 4) for p in b.position],
                 "rotation": [round(r, 4) for r in b.rotation],
@@ -687,6 +736,7 @@ class RobotArmSimulation:
 
         return {
             "tick": self.tick,
+            "scenario": self.scenario,
             "joints": {k: round(v, 4) for k, v in self.joints.items()},
             "joint_targets": {k: round(v, 4) for k, v in self.joint_targets.items()},
             "arm": fk,

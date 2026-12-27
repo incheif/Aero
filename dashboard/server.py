@@ -39,6 +39,7 @@ from simulation.constants import (
     stack_slot_y,
 )
 from simulation.physics_engine import RobotArmSimulation
+from simulation.mujoco_engine import MujocoSimulation, MUJOCO_AVAILABLE
 from simulation.camera import (
     render_camera_frame,
     render_depth_frame,
@@ -119,12 +120,27 @@ class TeleopRequest(BaseModel):
     session_id: Optional[str] = None
 
 
+class RealismRequest(BaseModel):
+    domain_randomization: Optional[bool] = None
+    rgb_noise_std: Optional[float] = None
+    depth_noise_std: Optional[float] = None
+    encoder_noise_std: Optional[float] = None
+    session_id: Optional[str] = None
+
+
+class ScenarioRequest(BaseModel):
+    scenario: str = "cubes"
+    randomize: bool = False
+    session_id: Optional[str] = None
+
+
 class UserSession:
     """Encapsulates an isolated simulation and cognitive pipeline for one client session."""
 
     def __init__(self, session_id: str):
         self.session_id = session_id
-        self.sim = RobotArmSimulation()
+        self.sim = MujocoSimulation() if MUJOCO_AVAILABLE else RobotArmSimulation()
+        self.physics_backend = "mujoco" if MUJOCO_AVAILABLE else "rapier_py"
         self.camera = SimulationCamera(self.sim)
         self.robot_sensor = SimulationRobotStateSensor(self.sim)
         self.detector = BlockColorDetector()
@@ -184,8 +200,8 @@ class UserSession:
         self.log_event(
             "system",
             "STARTUP",
-            f"Session {session_id} initialized with private workcell.",
-            "Rapier3D physics running at 60 FPS (dt=16.6ms). 6 blocks spawned at canonical table coordinates."
+            f"Session {session_id} initialized with private workcell ({self.physics_backend}).",
+            f"{'MuJoCo 60 Hz rigid-body contact dynamics' if self.physics_backend == 'mujoco' else 'Rapier3D Python 60 Hz physics'} active (dt=16.6ms). 6 blocks spawned at canonical table coordinates."
         )
 
     def log_event(self, category: str, badge: str, what: str, how: str) -> Dict[str, Any]:
@@ -926,6 +942,7 @@ class UserSession:
         payload: Dict[str, Any] = {
             "type": "telemetry",
             "session_id": self.session_id,
+            "scenario": getattr(self.sim, "scenario", "cubes"),
             "tick": snapshot["tick"],
             "fps": round(self.current_fps, 1),
             "joints": snapshot["joints"],
@@ -1476,6 +1493,67 @@ async def api_randomize(request: Request):
         sess.resume()
     sess.handle_reset(randomize=True, reset_blocks=True)
     return {"status": "ok", "message": "Blocks spawned at randomized collision-free tabletop coordinates."}
+
+
+@app.post("/api/sim/realism")
+async def api_sim_realism(req: RealismRequest, request: Request):
+    sid = extract_session_id(request, req.session_id)
+    sess = session_manager.get_or_create(sid)
+    if req.domain_randomization is not None and hasattr(sess.sim, "domain_randomization"):
+        sess.sim.domain_randomization = bool(req.domain_randomization)
+        if sess.sim.domain_randomization and hasattr(sess.sim, "apply_domain_randomization"):
+            sess.sim.apply_domain_randomization()
+    if req.rgb_noise_std is not None:
+        sess.camera.rgb_noise_std = max(0.0, min(25.0, float(req.rgb_noise_std)))
+    if req.depth_noise_std is not None:
+        sess.camera.depth_noise_std = max(0.0, min(0.05, float(req.depth_noise_std)))
+    if req.encoder_noise_std is not None:
+        sess.robot_sensor.encoder_noise_std = max(0.0, min(0.05, float(req.encoder_noise_std)))
+    return {
+        "status": "ok",
+        "physics_backend": sess.physics_backend,
+        "domain_randomization": getattr(sess.sim, "domain_randomization", False),
+        "domain_params": getattr(sess.sim, "last_domain_params", {}),
+        "rgb_noise_std": sess.camera.rgb_noise_std,
+        "depth_noise_std": sess.camera.depth_noise_std,
+        "encoder_noise_std": sess.robot_sensor.encoder_noise_std,
+    }
+
+
+@app.post("/api/sim/scenario")
+async def api_sim_scenario(req: ScenarioRequest, request: Request):
+    sid = extract_session_id(request, req.session_id)
+    sess = session_manager.get_or_create(sid)
+    if sess.is_suspended:
+        sess.resume()
+    clean_scenario = "mixed" if str(req.scenario).strip().lower() == "mixed" else "cubes"
+    sess.controller.stop()
+    sess.orchestrator.stop_task()
+    sess.color_seek_active = False
+    sess.explorer.is_exploring = False
+    if hasattr(sess.sim, "set_scenario"):
+        sess.sim.set_scenario(clean_scenario, randomize=req.randomize)
+    else:
+        sess.sim.reset(randomize=req.randomize)
+    obs = sess.camera.capture()
+    robot_obs = sess.robot_sensor.get_state()
+    dets = sess.localizer.localize(sess.detector.detect(obs), obs)
+    tracks = sess.tracker.update(dets)
+    sess.mapper.update_from_perception(tracks, robot_obs)
+    sess._ws_last_serialized.clear()
+    sess.vla_agent.execution_status = "IDLE"
+    sess.vla_agent.latest_thought = (
+        "Mixed Shapes scenario active: Cubes, Disks, Spheres, and Pyramids loaded."
+        if clean_scenario == "mixed"
+        else "Standard Cubes scenario active."
+    )
+    sess.log_event(
+        "system",
+        "SCENARIO",
+        f"Switched workcell objects to {clean_scenario.upper()} mode.",
+        "Loaded shape-aware geometry and SPOTS stability affordances." if clean_scenario == "mixed" else "Restored 6 standard 55mm cubes.",
+    )
+    return {"status": "ok", "scenario": clean_scenario}
 
 
 @app.post("/api/sim/nudge")

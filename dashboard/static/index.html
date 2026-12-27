@@ -462,6 +462,14 @@
               </svg>
               <span>Nudge</span>
             </button>
+            <button type="button" class="btn-workcell-action" id="btn-scenario-toggle"
+              title="Toggle between Standard Cubes and Mixed Shapes (Cubes, Disks, Spheres, Pyramids)">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="12 2 22 19 2 19 12 2"></polygon>
+              </svg>
+              <span id="scenario-toggle-label">Mixed Shapes</span>
+            </button>
           </div>
           <p class="controls-footnote">
             Resets pose, scatters cubes within 5-DOF reach, or perturbs a block mid-task.
@@ -866,8 +874,8 @@
   <!-- Three.js & Application Scripts -->
   <script src="/js/vendor/three.min.js"></script>
   <script src="/js/vendor/OrbitControls.js"></script>
-  <script src="/js/sim_canvas_3d.js?v=28.0"></script>
-  <script src="/js/app.js?v=29.0"></script>
+  <script src="/js/sim_canvas_3d.js?v=30.0"></script>
+  <script src="/js/app.js?v=30.0"></script>
 </body>
 
 </html>

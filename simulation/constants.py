@@ -137,6 +137,76 @@ BLOCK_SPAWNS = [
     },
 ]
 
+# Shape metadata for Mixed-Objects Scenario (Cubes, Disks, Spheres, Pyramids)
+DISK_RADIUS: float = 0.032
+DISK_HEIGHT: float = 0.022
+SPHERE_RADIUS: float = 0.025
+PYRAMID_HEIGHT: float = 0.055
+PYRAMID_RADIUS: float = 0.035
+
+MIXED_SHAPE_SPAWNS = [
+    {
+        "id": "block_magenta",
+        "name": "Red Cube",
+        "shape": "cube",
+        "height": CUBE_SIZE,
+        "stackable_top": True,
+        "color": "#FF1E27",
+        "color_rgb": (255, 30, 39),
+        "position": [0.26, TABLE_TOP_Y + CUBE_HALF + 0.006, 0.12],
+    },
+    {
+        "id": "block_cyan",
+        "name": "Blue Disk",
+        "shape": "disk",
+        "height": DISK_HEIGHT,
+        "stackable_top": True,
+        "color": "#1E60FF",
+        "color_rgb": (30, 96, 255),
+        "position": [0.24, TABLE_TOP_Y + DISK_HEIGHT * 0.5 + 0.004, -0.18],
+    },
+    {
+        "id": "block_yellow",
+        "name": "Yellow Sphere",
+        "shape": "sphere",
+        "height": SPHERE_RADIUS * 2.0,
+        "stackable_top": False,
+        "color": "#FFC300",
+        "color_rgb": (255, 195, 0),
+        "position": [0.21, TABLE_TOP_Y + SPHERE_RADIUS + 0.004, -0.05],
+    },
+    {
+        "id": "block_emerald",
+        "name": "Green Disk",
+        "shape": "disk",
+        "height": DISK_HEIGHT,
+        "stackable_top": True,
+        "color": "#00B341",
+        "color_rgb": (0, 179, 65),
+        "position": [0.22, TABLE_TOP_Y + DISK_HEIGHT * 0.5 + 0.004, 0.24],
+    },
+    {
+        "id": "block_orange",
+        "name": "Orange Pyramid",
+        "shape": "pyramid",
+        "height": PYRAMID_HEIGHT,
+        "stackable_top": False,
+        "color": "#FF5500",
+        "color_rgb": (255, 85, 0),
+        "position": [0.34, TABLE_TOP_Y + PYRAMID_HEIGHT * 0.5 + 0.006, -0.06],
+    },
+    {
+        "id": "block_purple",
+        "name": "Purple Cube",
+        "shape": "cube",
+        "height": CUBE_SIZE,
+        "stackable_top": True,
+        "color": "#9333EA",
+        "color_rgb": (147, 51, 234),
+        "position": [0.20, TABLE_TOP_Y + CUBE_HALF + 0.006, -0.27],
+    },
+]
+
 # Target Landing Zones
 STACK_ORIGIN: Tuple[float, float, float] = (0.45, TABLE_TOP_Y, 0.20)
 # Distinct Dual Tower Landing Zones (optimally positioned within vertical top-down reach envelope)

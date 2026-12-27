@@ -34,6 +34,7 @@ from vla.motion_clearance import (
     find_free_staging_slot,
 )
 from vla.rl_policy_learner import RLPolicyLearner, extract_context_key
+from vla.spots_placement import SPOTSPlacementScorer
 
 
 class ClosedLoopRecoveryOrchestrator:
@@ -53,6 +54,7 @@ class ClosedLoopRecoveryOrchestrator:
         self.planner = RecursiveDAGPlanner()
         self.executor = PrimitiveSkillExecutor()
         self.scorer = LatentActionScorer(checkpoint_path=jepa_checkpoint)
+        self.spots_scorer = SPOTSPlacementScorer(latent_scorer=self.scorer)
         self.anomaly_threshold = residual_anomaly_threshold
         self.episodic_memory = episodic_memory
         self.rl_policy = rl_policy if rl_policy is not None else RLPolicyLearner(storage_path=rl_storage_path)
@@ -150,6 +152,17 @@ class ClosedLoopRecoveryOrchestrator:
 
     def _compile_subgoal_plan(self, sim: Any, sg: Subgoal) -> List[Dict[str, Any]]:
         block_id = sg.parameters.get("block_id")
+        # SPOTS + H-JEPA candidate placement stability check for staging/clearance slots
+        if sg.skill_type == "CLEAR_OBSTACLE" and sg.parameters.get("staging_slot"):
+            snap = sim.get_snapshot()
+            spots_res = self.spots_scorer.select_best_placement(
+                tuple(sg.parameters["staging_slot"]),
+                snap,
+                held_block_id=block_id,
+                allow_micro_refine=True,
+            )
+            if spots_res.get("is_stable") and spots_res.get("refined"):
+                sg.parameters["staging_slot"] = list(spots_res["best_slot"])
         dis_pick = self.disallowed_pick_configs.get(block_id, []) if block_id else []
         dis_place = self.disallowed_place_configs.get(sg.id, [])
         hover_boost = self.hover_boost_per_subgoal.get(sg.id, 0.0)
