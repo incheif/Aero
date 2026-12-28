@@ -71,6 +71,8 @@ from .kinematics import (
     quat_mul,
 )
 from .actuator_model import ActuatorModel
+from .sensor_interfaces import CameraCalibration
+from .ycb_objects import ensure_ycb_visual_meshes, get_ycb_scenario_spawns
 
 def _generate_octahedral_rotations():
     import itertools
@@ -208,7 +210,24 @@ class MujocoSimulation:
             '  <default>',
             '    <geom friction="1.8 0.05 0.005" solref="0.012 1.0" solimp="0.95 0.99 0.001"/>',
             '  </default>',
+        ]
+
+        spawns = getattr(self, "custom_spawns", None) or (MIXED_SHAPE_SPAWNS if self.scenario == "mixed" else BLOCK_SPAWNS)
+        mesh_keys = sorted({s["mesh_key"] for s in spawns if s.get("mesh_key")})
+        if mesh_keys:
+            mesh_paths = ensure_ycb_visual_meshes()
+            lines.append('  <asset>')
+            for mk in mesh_keys:
+                if mk in mesh_paths:
+                    mpath = mesh_paths[mk].replace("\\", "/")
+                    lines.append(f'    <mesh name="{mk}_mesh" file="{mpath}"/>')
+            lines.append('  </asset>')
+
+        lines.extend([
             '  <worldbody>',
+            '    <light name="overhead_light" pos="0.15 2.2 0.10" dir="0 -1 0" diffuse="0.92 0.92 0.92" ambient="0.32 0.32 0.34" specular="0.15 0.15 0.15"/>',
+            '    <light name="fill_light" pos="-0.40 1.80 -0.35" dir="0.3 -0.9 0.2" diffuse="0.30 0.30 0.32" ambient="0.0 0.0 0.0" castshadow="false"/>',
+            '    <camera name="overhead_cam" pos="0.18 1.58 0.0" xyaxes="1 0 0 0 0 -1" fovy="46"/>',
             '    <!-- Tabletop Surface -->',
             f'    <geom name="table" type="box" size="{half_x} {table_h} {half_z}" pos="0 {table_center_y} 0" friction="1.8 0.05 0.005" rgba="0.18 0.20 0.24 1"/>',
             '    <!-- Table Boundary Walls -->',
@@ -236,6 +255,7 @@ class MujocoSimulation:
             f'                <joint name="wristRoll" type="hinge" axis="1 0 0" range="-3.14159 3.14159"/>',
             f'                <geom name="palm_geom" type="box" pos="-0.008 0 0" size="0.012 0.022 0.030" mass="0.25" rgba="0.22 0.22 0.25 1"/>',
             f'                <site name="tcp" pos="{GRASP_DEPTH} 0 0" size="0.008" rgba="1 0 0 1"/>',
+            '                <camera name="wrist_cam" pos="0.015 0.042 0.0" xyaxes="0 0 1 0 1 0" fovy="58"/>',
             f'                <body name="finger_left" pos="{JAW_LENGTH * 0.5} 0 {JAW_MAX_SEP * 0.5}">',
             f'                  <joint name="finger_left_joint" type="slide" axis="0 0 -1" range="0 {(JAW_MAX_SEP - JAW_MIN_SEP) * 0.5}"/>',
             f'                  <geom name="finger_left_geom" type="box" size="{JAW_LENGTH * 0.5} {JAW_HEIGHT * 0.5} {JAW_THICKNESS * 0.5}" mass="0.05" friction="1.8 0.02 0.002" rgba="0.45 0.45 0.48 1"/>',
@@ -251,10 +271,9 @@ class MujocoSimulation:
             f'      </body>',
             f'    </body>',
             '',
-        ]
+        ])
 
-        # Add the six configured tabletop objects with freejoints (shape-aware)
-        spawns = getattr(self, "custom_spawns", None) or (MIXED_SHAPE_SPAWNS if self.scenario == "mixed" else BLOCK_SPAWNS)
+        # Add configured tabletop objects with freejoints (shape-aware + split visual/collision YCB meshes)
         for spawn in spawns:
             b_id = spawn["id"]
             p = spawn["position"]
@@ -269,9 +288,35 @@ class MujocoSimulation:
             damping_ratio = max(0.15, min(1.0, 1.0 - restitution * 0.85))
             solref = f"0.008 {damping_ratio:.3f}"
             r, g, b = [c / 255.0 for c in spawn["color_rgb"]]
+            mesh_key = spawn.get("mesh_key")
+
             lines.append(f'    <body name="{b_id}" pos="{p[0]} {p[1]} {p[2]}">')
             lines.append(f'      <freejoint name="{b_id}_joint"/>')
-            if shape in ("disk", "cylinder"):
+
+            if mesh_key:
+                # Separated visual mesh (no collision) + simplified physics collision geoms (group=3, invisible)
+                lines.append(
+                    f'      <geom name="{b_id}_vis" type="mesh" mesh="{mesh_key}_mesh" '
+                    f'contype="0" conaffinity="0" group="0" rgba="{r:.3f} {g:.3f} {b:.3f} 1"/>'
+                )
+                if mesh_key == "ycb_tray":
+                    lines.append(f'      <geom name="{b_id}_geom" type="box" pos="0 -0.008 0" size="0.100 0.003 0.080" mass="{mass * 0.55:.3f}" friction="{friction:.2f} 0.05 0.005" solref="{solref}" group="3" rgba="0 0 0 0"/>')
+                    lines.append(f'      <geom name="{b_id}_wall_n" type="box" pos="0 0.002 0.076" size="0.100 0.009 0.004" mass="{mass * 0.12:.3f}" friction="{friction:.2f} 0.05 0.005" solref="{solref}" group="3" rgba="0 0 0 0"/>')
+                    lines.append(f'      <geom name="{b_id}_wall_s" type="box" pos="0 0.002 -0.076" size="0.100 0.009 0.004" mass="{mass * 0.12:.3f}" friction="{friction:.2f} 0.05 0.005" solref="{solref}" group="3" rgba="0 0 0 0"/>')
+                    lines.append(f'      <geom name="{b_id}_wall_e" type="box" pos="0.096 0.002 0" size="0.004 0.009 0.072" mass="{mass * 0.105:.3f}" friction="{friction:.2f} 0.05 0.005" solref="{solref}" group="3" rgba="0 0 0 0"/>')
+                    lines.append(f'      <geom name="{b_id}_wall_w" type="box" pos="-0.096 0.002 0" size="0.004 0.009 0.072" mass="{mass * 0.105:.3f}" friction="{friction:.2f} 0.05 0.005" solref="{solref}" group="3" rgba="0 0 0 0"/>')
+                elif mesh_key == "040_large_marker":
+                    rad = float(spawn.get("radius", 0.011))
+                    lines.append(f'      <geom name="{b_id}_geom" type="cylinder" size="{rad:.4f} {dx * 0.5:.4f}" quat="0.7071068 0 0.7071068 0" mass="{mass:.3f}" friction="{friction:.2f} 0.05 0.005" solref="{solref}" group="3" rgba="0 0 0 0"/>')
+                elif mesh_key in ("005_tomato_soup_can", "025_mug", "024_bowl"):
+                    rad = float(spawn.get("radius", max(dx, dz) * 0.5))
+                    lines.append(f'      <geom name="{b_id}_geom" type="cylinder" size="{rad:.4f} {h * 0.5:.4f}" quat="0.7071068 0.7071068 0 0" mass="{mass:.3f}" friction="{friction:.2f} 0.05 0.005" solref="{solref}" group="3" rgba="0 0 0 0"/>')
+                elif mesh_key == "013_apple":
+                    rad = float(spawn.get("radius", h * 0.5))
+                    lines.append(f'      <geom name="{b_id}_geom" type="sphere" size="{rad:.4f}" mass="{mass:.3f}" friction="{friction:.2f} 0.03 0.002" solref="{solref}" group="3" rgba="0 0 0 0"/>')
+                else:
+                    lines.append(f'      <geom name="{b_id}_geom" type="box" size="{dx * 0.5:.4f} {h * 0.5:.4f} {dz * 0.5:.4f}" mass="{mass:.3f}" friction="{friction:.2f} 0.05 0.005" solref="{solref}" group="3" rgba="0 0 0 0"/>')
+            elif shape in ("disk", "cylinder"):
                 rad = float(spawn.get("radius", max(dx, dz) * 0.5))
                 lines.append(f'      <geom name="{b_id}_geom" type="cylinder" size="{rad:.4f} {h * 0.5:.4f}" quat="0.7071068 0.7071068 0 0" mass="{mass:.3f}" friction="{friction:.2f} 0.05 0.005" solref="{solref}" rgba="{r:.3f} {g:.3f} {b:.3f} 1"/>')
             elif shape == "sphere":
@@ -337,6 +382,105 @@ class MujocoSimulation:
             }
 
         self.tcp_site_id = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_SITE, "tcp")
+        self._renderers = {}
+        self._camera_ids = {
+            "overhead_cam": mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_CAMERA, "overhead_cam"),
+            "wrist_cam": mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_CAMERA, "wrist_cam"),
+        }
+        self._light_id = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_LIGHT, "overhead_light")
+
+    def _get_renderer(self, width: int, height: int):
+        key = (int(width), int(height))
+        if not hasattr(self, "_renderers"):
+            self._renderers = {}
+        if key not in self._renderers:
+            self._renderers[key] = mujoco.Renderer(self.model, height=int(height), width=int(width))
+        return self._renderers[key]
+
+    def set_lighting(
+        self,
+        diffuse: Optional[Tuple[float, float, float]] = None,
+        ambient: Optional[Tuple[float, float, float]] = None,
+        pos: Optional[Tuple[float, float, float]] = None,
+    ):
+        """Configure scene lighting for illumination invariance evaluation."""
+        lid = getattr(self, "_light_id", -1)
+        if lid is None or lid < 0:
+            return
+        if diffuse is not None:
+            self.model.light_diffuse[lid] = np.asarray(diffuse, dtype=np.float32)
+        if ambient is not None:
+            self.model.light_ambient[lid] = np.asarray(ambient, dtype=np.float32)
+        if pos is not None:
+            self.model.light_pos[lid] = np.asarray(pos, dtype=np.float32)
+
+    def get_camera_calibration(
+        self,
+        camera_name: str = "overhead_cam",
+        width: int = 128,
+        height: int = 128,
+    ) -> CameraCalibration:
+        """Compute exact calibrated intrinsics and cam_to_base extrinsics from MuJoCo."""
+        cam_key = "wrist_cam" if camera_name in ("wrist", "wrist_cam") else "overhead_cam"
+        self._sync_arm_to_mujoco()
+        mujoco.mj_forward(self.model, self.data)
+        cam_id = self._camera_ids.get(cam_key, -1)
+        if cam_id < 0:
+            cam_id = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_CAMERA, cam_key)
+
+        T_cam_to_base = np.eye(4, dtype=np.float64)
+        T_cam_to_base[0:3, 0:3] = self.data.cam_xmat[cam_id].reshape(3, 3)
+        T_cam_to_base[0:3, 3] = self.data.cam_xpos[cam_id]
+
+        fovy = float(self.model.cam_fovy[cam_id])
+        fy = 0.5 * float(height) / math.tan(math.radians(fovy) * 0.5)
+        fx = fy
+        cx = (float(width) - 1.0) * 0.5
+        cy = (float(height) - 1.0) * 0.5
+        cam_y = float(T_cam_to_base[1, 3])
+        half_span = max(0.2, (cam_y - TABLE_TOP_Y) * math.tan(math.radians(fovy) * 0.5))
+        cx_w = float(T_cam_to_base[0, 3])
+        cz_w = float(T_cam_to_base[2, 3])
+
+        return CameraCalibration(
+            model_type="perspective",
+            width=int(width),
+            height=int(height),
+            bounds_x=(cx_w - half_span, cx_w + half_span),
+            bounds_z=(cz_w - half_span, cz_w + half_span),
+            camera_height=cam_y,
+            cam_to_base_matrix=T_cam_to_base,
+            near=0.05,
+            far=4.0,
+            fx=fx,
+            fy=fy,
+            cx=cx,
+            cy=cy,
+            fovy=fovy,
+            camera_name=cam_key,
+        )
+
+    def render_rgbd(
+        self,
+        camera_name: str = "overhead_cam",
+        width: int = 128,
+        height: int = 128,
+    ) -> Tuple[np.ndarray, np.ndarray, CameraCalibration]:
+        """Render calibrated RGB (H,W,3 uint8) and metric depth (H,W float32) from MuJoCo."""
+        cam_key = "wrist_cam" if camera_name in ("wrist", "wrist_cam") else "overhead_cam"
+        calib = self.get_camera_calibration(camera_name=cam_key, width=width, height=height)
+        renderer = self._get_renderer(width, height)
+
+        renderer.disable_depth_rendering()
+        renderer.update_scene(self.data, camera=cam_key)
+        rgb = renderer.render().copy()
+
+        renderer.enable_depth_rendering()
+        renderer.update_scene(self.data, camera=cam_key)
+        depth = renderer.render().astype(np.float32).copy()
+        renderer.disable_depth_rendering()
+
+        return rgb, depth, calib
 
     def _sync_arm_to_mujoco(self):
         """Synchronizes arm joint values and gripper displacement into MuJoCo simulation."""
@@ -538,6 +682,12 @@ class MujocoSimulation:
             self.apply_domain_randomization()
 
     def set_scenario(self, scenario: str = "cubes", randomize: bool = False):
+        if scenario in ("ycb_tabletop", "ycb_clutter", "ycb_tray_task"):
+            spawns = get_ycb_scenario_spawns(scenario)
+            self.load_custom_spawns(spawns, scenario=scenario)
+            if randomize:
+                self.reset_blocks(randomize=True)
+            return
         clean = "mixed" if scenario == "mixed" else "cubes"
         if clean != self.scenario or self.custom_spawns is not None:
             self.custom_spawns = None
@@ -1017,11 +1167,16 @@ class MujocoSimulation:
                 block.rotation = [float(raw_quat_wxyz[1]), float(raw_quat_wxyz[2]), float(raw_quat_wxyz[3]), float(raw_quat_wxyz[0])]
                 block.velocity = [float(raw_vel[0]), float(raw_vel[1]), float(raw_vel[2])]
 
-                b_geom = f"{b_id}_geom"
-                bilateral = (
-                    ("finger_left_geom", b_geom) in contact_geoms
-                    and ("finger_right_geom", b_geom) in contact_geoms
+                b_prefix = f"{b_id}_"
+                left_hit = any(
+                    g1 == "finger_left_geom" and (g2 == f"{b_id}_geom" or g2.startswith(b_prefix))
+                    for g1, g2 in contact_geoms
                 )
+                right_hit = any(
+                    g1 == "finger_right_geom" and (g2 == f"{b_id}_geom" or g2.startswith(b_prefix))
+                    for g1, g2 in contact_geoms
+                )
+                bilateral = left_hit and right_hit
                 lifted = block.position[1] > (TABLE_TOP_Y + block.height * 0.5 + 0.008)
                 if bilateral and lifted and grip_val >= GRASP_CLOSE_THRESHOLD:
                     cnt = self._physical_contact_lift_ticks.get(b_id, 0) + 1

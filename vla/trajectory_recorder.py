@@ -61,6 +61,8 @@ class TrajectoryStep:
     next_observation: Dict[str, Any]
     outcome: Dict[str, Any]
     collisions_and_failures: List[Dict[str, Any]] = field(default_factory=list)
+    wrist_observation: Optional[Dict[str, Any]] = None
+    next_wrist_observation: Optional[Dict[str, Any]] = None
     # Strictly separated privileged simulator ground truth (evaluation only)
     privileged_eval_state: Optional[Dict[str, Any]] = None
 
@@ -97,16 +99,20 @@ class TrajectoryRecorder:
         outcome: Dict[str, Any],
         collisions_and_failures: Optional[List[Dict[str, Any]]] = None,
         privileged_sim: Optional[Any] = None,
+        initial_wrist_camera: Optional[CameraObservation] = None,
+        next_wrist_camera: Optional[CameraObservation] = None,
     ) -> Optional[TrajectoryStep]:
         if not self.enabled:
             return None
 
         init_obs = {
             "camera": summarize_camera_observation(initial_camera),
+            "wrist_camera": summarize_camera_observation(initial_wrist_camera) if initial_wrist_camera else None,
             "perceived_objects": [t.to_dict() for t in initial_tracks],
         }
         next_obs = {
             "camera": summarize_camera_observation(next_camera),
+            "wrist_camera": summarize_camera_observation(next_wrist_camera) if next_wrist_camera else None,
             "perceived_objects": [t.to_dict() for t in next_tracks],
         }
         priv_eval = None
@@ -122,10 +128,36 @@ class TrajectoryRecorder:
             next_observation=next_obs,
             outcome=outcome,
             collisions_and_failures=list(collisions_and_failures or []),
+            wrist_observation=summarize_camera_observation(initial_wrist_camera) if initial_wrist_camera else None,
+            next_wrist_observation=summarize_camera_observation(next_wrist_camera) if next_wrist_camera else None,
             privileged_eval_state=priv_eval,
         )
         self.steps.append(step)
+
+        if not hasattr(self, "_rgbd_frames"):
+            self._rgbd_frames: List[Dict[str, np.ndarray]] = []
+        frame_pack: Dict[str, np.ndarray] = {}
+        if initial_camera is not None:
+            frame_pack["overhead_rgb"] = np.asarray(initial_camera.rgb, dtype=np.uint8)
+            if initial_camera.depth is not None:
+                frame_pack["overhead_depth"] = np.asarray(initial_camera.depth, dtype=np.float32)
+        if initial_wrist_camera is not None:
+            frame_pack["wrist_rgb"] = np.asarray(initial_wrist_camera.rgb, dtype=np.uint8)
+            if initial_wrist_camera.depth is not None:
+                frame_pack["wrist_depth"] = np.asarray(initial_wrist_camera.depth, dtype=np.float32)
+        self._rgbd_frames.append(frame_pack)
         return step
+
+    def export_rgbd_npz(self, path: str) -> str:
+        """Save synchronized overhead + wrist RGB-D arrays for world-model dataset storage."""
+        frames = getattr(self, "_rgbd_frames", [])
+        payload: Dict[str, np.ndarray] = {}
+        for key in ("overhead_rgb", "overhead_depth", "wrist_rgb", "wrist_depth"):
+            arrs = [f[key] for f in frames if key in f]
+            if len(arrs) == len(frames) and arrs:
+                payload[key] = np.stack(arrs, axis=0)
+        np.savez_compressed(path, **payload)
+        return path
 
     def to_dict(self, include_privileged_eval: bool = True) -> Dict[str, Any]:
         serialized_steps = []

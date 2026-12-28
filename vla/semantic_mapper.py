@@ -35,6 +35,10 @@ class SemanticEntity:
         self.color = color
         self.position = list(position)
         self.bounding_box = bounding_box
+        self.estimated_shape = "cube"
+        self.semantic_label = "cube"
+        self.yaw_rad = 0.0
+        self.is_container = False
         self.semantic_state = "ON_TABLE"
         self.grasp_affordance = 1.0  # 1.0 = clear top grasp, 0.0 = occluded or stacked beneath
         self.stability_score = 1.0
@@ -53,6 +57,10 @@ class SemanticEntity:
             "color": self.color,
             "position": [round(p, 4) for p in self.position],
             "bounding_box": [round(b, 4) for b in self.bounding_box],
+            "estimated_shape": self.estimated_shape,
+            "semantic_label": self.semantic_label,
+            "yaw_rad": round(float(self.yaw_rad), 4),
+            "is_container": self.is_container,
             "semantic_state": self.semantic_state,
             "grasp_affordance": round(self.grasp_affordance, 2),
             "stability_score": round(self.stability_score, 2),
@@ -124,9 +132,10 @@ class SemanticSpatialMapper:
             t_id = track.track_id
             seen_track_ids.add(t_id)
 
-            # Name formatting
+            # Name formatting using perceived color + semantic label / shape
             c_name = track.color_name.capitalize() if track.color_name else "Unknown"
-            name = f"{c_name} Cube"
+            sem_label = (getattr(track, "semantic_label", None) or track.estimated_shape or "cube").lower()
+            name = f"{c_name} {sem_label.capitalize()}"
             color_hex = "#FFFFFF"
             if track.color_rgb:
                 color_hex = f"#{track.color_rgb[0]:02X}{track.color_rgb[1]:02X}{track.color_rgb[2]:02X}"
@@ -145,6 +154,11 @@ class SemanticSpatialMapper:
             ent.name = name
             ent.color = color_hex
             ent.position = list(track.position)
+            ent.bounding_box = tuple(track.dimensions)
+            ent.estimated_shape = track.estimated_shape
+            ent.semantic_label = sem_label
+            ent.yaw_rad = float(getattr(track, "yaw_rad", 0.0))
+            ent.is_container = sem_label in ("tray", "bowl")
             ent.confidence = track.confidence
             ent.visibility = "VISIBLE" if track.state == "ACTIVE" else "OCCLUDED"
             ent.time_since_seen = track.time_since_update
@@ -264,6 +278,8 @@ class SemanticSpatialMapper:
                 "name": ent.name,
                 "position": list(ent.position),
                 "bounding_box": list(ent.bounding_box),
+                "radius": 0.5 * max(float(ent.bounding_box[0]), float(ent.bounding_box[2])),
+                "semantic_label": ent.semantic_label,
             })
         return obstacles
 

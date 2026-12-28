@@ -432,8 +432,10 @@ def encode_image_base64(img: Image.Image) -> str:
 
 class SimulationCamera:
     """
-    Adapter implementing CameraInterface for analytical and MuJoCo simulation backends.
+    Adapter implementing CameraInterface for MuJoCo and analytical simulation backends.
     Produces clean CameraObservation instances with no hidden physics metadata.
+    When backed by MujocoSimulation, renders calibrated RGB-D directly from the MuJoCo scene
+    using either the overhead camera ('overhead_cam') or wrist-mounted camera ('wrist_cam').
     """
     def __init__(
         self,
@@ -442,12 +444,14 @@ class SimulationCamera:
         camera_height: float = OVERHEAD_CAMERA_HEIGHT,
         rgb_noise_std: float = 0.0,
         depth_noise_std: float = 0.0,
+        camera_name: str = "overhead_cam",
     ):
         self.sim = sim
         self.size = size
         self.camera_height = camera_height
         self.rgb_noise_std = float(rgb_noise_std)
         self.depth_noise_std = float(depth_noise_std)
+        self.camera_name = "wrist_cam" if camera_name in ("wrist", "wrist_cam") else "overhead_cam"
         self._frame_mgr = CoordinateFrameManager(camera_height=camera_height)
 
         self.calibration = CameraCalibration(
@@ -459,15 +463,26 @@ class SimulationCamera:
             camera_height=camera_height,
             cam_to_base_matrix=self._frame_mgr.T_cam_to_base,
             near=0.1,
-            far=2.0
+            far=2.0,
+            camera_name=self.camera_name,
         )
 
     def capture(self) -> CameraObservation:
         """Capture a fresh RGB-D camera observation from the simulator."""
-        # Query snapshot only for visual rendering
-        snapshot = self.sim.get_snapshot()
-        rgb_img = render_camera_frame(snapshot, size=self.size)
-        depth_map = render_depth_frame(snapshot, size=self.size, camera_height=self.camera_height)
+        if hasattr(self.sim, "render_rgbd"):
+            rgb_arr, depth_map, calib = self.sim.render_rgbd(
+                camera_name=self.camera_name,
+                width=self.size,
+                height=self.size,
+            )
+            self.calibration = calib
+            rgb_img = Image.fromarray(rgb_arr, mode="RGB")
+        else:
+            # Fallback for analytical RobotArmSimulation regression tests
+            snapshot = self.sim.get_snapshot()
+            rgb_img = render_camera_frame(snapshot, size=self.size)
+            depth_map = render_depth_frame(snapshot, size=self.size, camera_height=self.camera_height)
+            calib = self.calibration
 
         if self.rgb_noise_std > 0.0:
             arr = np.asarray(rgb_img, dtype=np.float32)
@@ -477,23 +492,30 @@ class SimulationCamera:
         if self.depth_noise_std > 0.0 and depth_map is not None:
             d_arr = np.asarray(depth_map, dtype=np.float32)
             d_noise = np.random.normal(0.0, self.depth_noise_std, size=d_arr.shape)
-            depth_map = np.clip(d_arr + d_noise, 0.05, 3.0).astype(np.float32)
+            depth_map = np.clip(d_arr + d_noise, 0.05, 4.0).astype(np.float32)
 
-        t_sim = getattr(self.sim, "sim_time", time.time())
-        tick = getattr(self.sim, "tick_count", 0)
+        t_sim = getattr(self.sim, "sim_time", getattr(self.sim, "tick", 0) / 60.0)
+        tick = getattr(self.sim, "tick", getattr(self.sim, "tick_count", 0))
 
         return CameraObservation(
             timestamp=float(t_sim),
             tick=int(tick),
             rgb=rgb_img,
             depth=depth_map,
-            calibration=self.calibration,
+            calibration=calib,
             width=self.size,
             height=self.size,
-            is_valid=True
+            is_valid=True,
+            metadata={"camera_name": self.camera_name, "backend": "mujoco" if hasattr(self.sim, "render_rgbd") else "analytical"},
         )
 
     def get_calibration(self) -> CameraCalibration:
+        if hasattr(self.sim, "get_camera_calibration"):
+            self.calibration = self.sim.get_camera_calibration(
+                camera_name=self.camera_name,
+                width=self.size,
+                height=self.size,
+            )
         return self.calibration
 
     def is_available(self) -> bool:

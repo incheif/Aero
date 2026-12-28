@@ -51,8 +51,14 @@ class MultiObjectTracker:
                 if track.color_name and det.color_name and track.color_name != det.color_name:
                     continue
 
-                if dist < self.distance_threshold and dist < min_dist:
-                    min_dist = dist
+                # Shape compatibility penalty so identically-colored different-shape objects don't swap
+                shape_penalty = 0.0
+                if track.estimated_shape and det.estimated_shape and track.estimated_shape != det.estimated_shape:
+                    shape_penalty = 0.025
+
+                score = dist + shape_penalty
+                if dist < self.distance_threshold and score < min_dist:
+                    min_dist = score
                     best_det_idx = idx
 
             if best_det_idx is not None:
@@ -76,6 +82,14 @@ class MultiObjectTracker:
                 track.position = new_pos
                 track.velocity = vel
                 track.bbox_xyxy = det.bbox_xyxy
+                if det.dimensions is not None:
+                    track.dimensions = det.dimensions
+                track.estimated_shape = det.estimated_shape
+                track.semantic_label = det.semantic_label or det.estimated_shape
+                track.yaw_rad = det.yaw_rad
+                track.orientation_quat = det.orientation_quat
+                track.category_confidence = det.category_confidence
+                track.geometry_confidence = det.geometry_confidence
                 track.confidence = min(0.99, track.confidence * 0.95 + det.confidence * 0.05 + 0.02)
                 track.hits += 1
                 track.age_ticks += 1
@@ -112,6 +126,9 @@ class MultiObjectTracker:
                 yaw_rad=det.yaw_rad,
                 orientation_quat=det.orientation_quat,
                 confidence=det.confidence,
+                semantic_label=det.semantic_label or det.estimated_shape,
+                category_confidence=det.category_confidence,
+                geometry_confidence=det.geometry_confidence,
                 age_ticks=1,
                 hits=1,
                 time_since_update=0,
