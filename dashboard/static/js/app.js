@@ -608,7 +608,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (data.scenario && typeof updateScenarioButton === 'function') {
       updateScenarioButton(data.scenario);
     }
-    if (data.grasp_mode) {
+    if (data.grasp_mode && data.grasp_mode !== lastSyncedGraspMode) {
+      lastSyncedGraspMode = data.grasp_mode;
       const gmSel = document.getElementById('grasp-mode-select');
       if (gmSel && gmSel.value !== data.grasp_mode) gmSel.value = data.grasp_mode;
     }
@@ -1859,12 +1860,17 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btn-rest-header')?.addEventListener('click', triggerRestArm);
   document.getElementById('btn-rest-main')?.addEventListener('click', triggerRestArm);
   let currentScenario = 'cubes';
+  let lastSyncedScenario = '';
+  let lastSyncedGraspMode = '';
   function updateScenarioButton(scenario) {
     currentScenario = scenario || 'cubes';
     const lbl = document.getElementById('scenario-toggle-label');
     if (lbl) lbl.innerText = currentScenario === 'mixed' ? 'Cubes Mode' : 'Mixed Shapes';
-    const sel = document.getElementById('scenario-select');
-    if (sel && sel.value !== currentScenario) sel.value = currentScenario;
+    if (currentScenario !== lastSyncedScenario) {
+      lastSyncedScenario = currentScenario;
+      const sel = document.getElementById('scenario-select');
+      if (sel && sel.value !== currentScenario) sel.value = currentScenario;
+    }
   }
 
   async function applyEnvironmentSelection() {
