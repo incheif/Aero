@@ -76,3 +76,60 @@ def test_physical_mode_low_friction_fails_without_silent_fallback():
     # With near-zero friction and heavy mass, cube must NOT silently attach in mid-air
     cube_y = snap["blocks"][0]["position"][1]
     assert snap["grasped_block_id"] is None or cube_y < TABLE_TOP_Y + 0.08
+
+
+@pytest.mark.skipif(not MUJOCO_AVAILABLE, reason="MuJoCo not installed")
+def test_physical_mode_timestep_and_substeps():
+    sim = MujocoSimulation(grasp_mode="physical")
+    assert sim.model.opt.timestep == pytest.approx(1.0 / 240.0, rel=1e-4)
+    t0 = float(sim.data.time)
+    sim.step()
+    t1 = float(sim.data.time)
+    assert (t1 - t0) == pytest.approx(1.0 / 60.0, rel=1e-4)
+
+
+@pytest.mark.skipif(not MUJOCO_AVAILABLE, reason="MuJoCo not installed")
+def test_physical_mode_pinches_narrow_marker_and_lifts():
+    from simulation.ycb_objects import make_ycb_spawn
+
+    sim = MujocoSimulation(grasp_mode="physical")
+    marker = make_ycb_spawn("ycb_marker_1", "040_large_marker", (0.26, 0.0), name="Marker", yaw_rad=0.0)
+    sim.load_custom_spawns([marker], scenario="marker_pinch_test")
+    for _ in range(10):
+        sim.step()
+
+    # Approach above marker with jaws open and wrist_roll=0 (jaws straddle marker along Z, perpendicular to marker X-axis)
+    ik_above = solve_ik((0.26, TABLE_TOP_Y + 0.14, 0.0), gripper=0.0, world_pitch=-1.52, wrist_roll=0.0)
+    assert ik_above.success
+    sim.set_joint_targets(ik_above.joints, gripper=0.0)
+    for _ in range(60):
+        sim.step()
+
+    # Descend so finger tips straddle marker at TABLE_TOP_Y + 0.011m without hitting table
+    ik_down = solve_ik((0.26, TABLE_TOP_Y + 0.052, 0.0), gripper=0.0, world_pitch=-1.52, wrist_roll=0.0)
+    assert ik_down.success
+    sim.set_joint_targets(ik_down.joints, gripper=0.0)
+    for _ in range(60):
+        sim.step()
+
+    # Close jaws to pinch narrow 22mm marker
+    sim.set_joint_targets({"gripper": 1.0})
+    for _ in range(30):
+        sim.step()
+
+    contacts = sim.get_contact_info()
+    left_nf = max((c["normal_force"] for c in contacts if {c["geom1"], c["geom2"]} == {"finger_left_geom", "ycb_marker_1_geom"}), default=0.0)
+    right_nf = max((c["normal_force"] for c in contacts if {c["geom1"], c["geom2"]} == {"finger_right_geom", "ycb_marker_1_geom"}), default=0.0)
+    assert left_nf > 0.05 and right_nf > 0.05, f"Expected bilateral pinch contact on marker, got L={left_nf:.3f}N R={right_nf:.3f}N"
+
+    # Lift marker
+    ik_up = solve_ik((0.26, TABLE_TOP_Y + 0.18, 0.0), gripper=1.0, world_pitch=-1.52, wrist_roll=0.0)
+    assert ik_up.success
+    sim.set_joint_targets(ik_up.joints, gripper=1.0)
+    for _ in range(60):
+        snap = sim.step()
+
+    marker_y = snap["blocks"][0]["position"][1]
+    assert marker_y > TABLE_TOP_Y + 0.10, f"Expected marker lifted >0.10m above table, got y={marker_y:.4f}"
+    assert snap["grasped_block_id"] == "ycb_marker_1"
+

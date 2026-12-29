@@ -471,6 +471,30 @@
               <span id="scenario-toggle-label">Mixed Shapes</span>
             </button>
           </div>
+          <div class="workcell-env-controls" style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px;">
+            <select id="scenario-select" class="input-compact" title="Workcell Environment" style="font-size: 0.72rem; padding: 4px 6px; background: var(--bg-elevated, #18181b); color: var(--text-primary, #f4f4f5); border: 1px solid var(--border-subtle, #27272a); border-radius: 4px;">
+              <option value="cubes">Cubes (Primitive)</option>
+              <option value="mixed">Mixed Shapes</option>
+              <option value="ycb_tabletop">YCB Tabletop</option>
+              <option value="workspace_organisation">Workspace Org</option>
+              <option value="household_sorting">Household Sorting</option>
+              <option value="cluttered_retrieval">Cluttered Retrieval</option>
+              <option value="packing">Packing</option>
+            </select>
+            <select id="grasp-mode-select" class="input-compact" title="Grasping Physics Mode" style="font-size: 0.72rem; padding: 4px 6px; background: var(--bg-elevated, #18181b); color: var(--text-primary, #f4f4f5); border: 1px solid var(--border-subtle, #27272a); border-radius: 4px;">
+              <option value="kinematic">Kinematic Grasp</option>
+              <option value="physical">Physical Grasp</option>
+            </select>
+            <select id="difficulty-select" class="input-compact" title="Scenario Difficulty" style="font-size: 0.72rem; padding: 4px 6px; background: var(--bg-elevated, #18181b); color: var(--text-primary, #f4f4f5); border: 1px solid var(--border-subtle, #27272a); border-radius: 4px;">
+              <option value="easy">Easy</option>
+              <option value="medium" selected>Medium</option>
+              <option value="hard">Hard</option>
+            </select>
+            <div style="display: flex; gap: 4px;">
+              <input id="seed-input" type="number" value="42" min="0" max="99999" title="Random Seed" style="width: 58px; font-size: 0.72rem; padding: 4px 6px; background: var(--bg-elevated, #18181b); color: var(--text-primary, #f4f4f5); border: 1px solid var(--border-subtle, #27272a); border-radius: 4px;" />
+              <button type="button" class="btn-workcell-action" id="btn-apply-env" style="flex: 1; padding: 4px 6px; font-size: 0.72rem;">Load</button>
+            </div>
+          </div>
           <p class="controls-footnote">
             Resets pose, scatters cubes within 5-DOF reach, or perturbs a block mid-task.
           </p>

@@ -308,3 +308,149 @@ class DisturbanceInjector:
         }
         self.events.append(evt)
         return evt
+
+
+REALISTIC_SCENARIO_TYPES = (
+    "workspace_organisation",
+    "household_sorting",
+    "cluttered_retrieval",
+    "packing",
+)
+
+
+class RealisticWorkcellGenerator:
+    """
+    Seeded generator for realistic YCB manipulation workcells with fixtures (trays,
+    bowls/containers), randomized object arrangements, orientations, lighting,
+    friction, mass, and perception noise within physically plausible bounds.
+    """
+
+    DIFFICULTY_PRESETS: Dict[str, Dict[str, Any]] = {
+        "easy": {
+            "clearance_m": 0.032,
+            "friction_range": (0.90, 1.10),
+            "mass_range": (0.92, 1.08),
+            "rgb_noise_std": 0.0,
+            "depth_noise_std": 0.0,
+            "yaw_range": (-0.35, 0.35),
+        },
+        "medium": {
+            "clearance_m": 0.018,
+            "friction_range": (0.80, 1.20),
+            "mass_range": (0.88, 1.12),
+            "rgb_noise_std": 2.5,
+            "depth_noise_std": 0.0008,
+            "yaw_range": (-math.pi * 0.5, math.pi * 0.5),
+        },
+        "hard": {
+            "clearance_m": 0.010,
+            "friction_range": (0.72, 1.28),
+            "mass_range": (0.82, 1.18),
+            "rgb_noise_std": 5.0,
+            "depth_noise_std": 0.0018,
+            "yaw_range": (-math.pi, math.pi),
+        },
+    }
+
+    def __init__(self, scenario_type: str = "workspace_organisation", difficulty: str = "medium", seed: int = 42):
+        self.scenario_type = scenario_type if scenario_type in REALISTIC_SCENARIO_TYPES else "workspace_organisation"
+        self.difficulty = difficulty if difficulty in self.DIFFICULTY_PRESETS else "medium"
+        self.seed = int(seed)
+
+    def generate(self) -> Dict[str, Any]:
+        from .ycb_objects import make_ycb_spawn, YCB_OBJECT_CATALOG
+
+        rng = random.Random(self.seed)
+        preset = self.DIFFICULTY_PRESETS[self.difficulty]
+        clearance = float(preset["clearance_m"])
+        yaw_lo, yaw_hi = preset["yaw_range"]
+
+        spawns: List[Dict[str, Any]] = []
+        placed_circles: List[Tuple[float, float, float]] = []
+
+        def _add_item(obj_id: str, ycb_key: str, pos_xz: Tuple[float, float], name: str, yaw: float):
+            s = make_ycb_spawn(obj_id, ycb_key, pos_xz, name=name, yaw_rad=yaw)
+            f_scale = rng.uniform(*preset["friction_range"])
+            m_scale = rng.uniform(*preset["mass_range"])
+            s["friction"] = round(float(s["friction"]) * f_scale, 3)
+            s["mass"] = round(float(s["mass"]) * m_scale, 4)
+            dims = s["dimensions"]
+            r = 0.5 * math.hypot(dims[0], dims[2])
+            spawns.append(s)
+            placed_circles.append((pos_xz[0], pos_xz[1], r))
+
+        def _place_non_overlapping(obj_id: str, ycb_key: str, name: str, x_rng: Tuple[float, float], z_rng: Tuple[float, float], fixed_yaw: Optional[float] = None):
+            dims = YCB_OBJECT_CATALOG[ycb_key]["dimensions"]
+            r = 0.5 * math.hypot(dims[0], dims[2])
+            for _ in range(160):
+                px = round(rng.uniform(*x_rng), 4)
+                pz = round(rng.uniform(*z_rng), 4)
+                reach = math.hypot(px, pz)
+                if reach < 0.16 or reach > 0.39:
+                    continue
+                if all(math.hypot(px - ox, pz - oz) >= (r + orad + clearance) for ox, oz, orad in placed_circles):
+                    yaw = fixed_yaw if fixed_yaw is not None else rng.uniform(yaw_lo, yaw_hi)
+                    _add_item(obj_id, ycb_key, (px, pz), name, yaw)
+                    return True
+            return False
+
+        if self.scenario_type == "workspace_organisation":
+            tray_xz = (round(rng.uniform(0.24, 0.28), 3), round(rng.uniform(0.17, 0.21), 3))
+            _add_item("ycb_tray_1", "ycb_tray", tray_xz, "Organizer Tray", 0.0)
+            _place_non_overlapping("ycb_marker_1", "040_large_marker", "Marker", (0.18, 0.31), (-0.18, 0.02))
+            _place_non_overlapping("ycb_gelatin_1", "009_gelatin_box", "Gelatin Box", (0.17, 0.32), (-0.22, 0.02))
+            _place_non_overlapping("ycb_pudding_1", "008_pudding_box", "Pudding Box", (0.18, 0.34), (-0.22, 0.02))
+            _place_non_overlapping("ycb_sponge_1", "026_sponge", "Sponge", (0.18, 0.34), (-0.22, 0.04))
+
+        elif self.scenario_type == "household_sorting":
+            _add_item("ycb_tray_1", "ycb_tray", (0.25, 0.21), "Food Tray", 0.0)
+            _add_item("ycb_bowl_1", "024_bowl", (0.25, -0.21), "Utility Bowl", 0.0)
+            _place_non_overlapping("ycb_can_1", "005_tomato_soup_can", "Tomato Soup Can", (0.17, 0.36), (-0.09, 0.09))
+            _place_non_overlapping("ycb_apple_1", "013_apple", "Apple", (0.17, 0.36), (-0.09, 0.09))
+            _place_non_overlapping("ycb_sponge_1", "026_sponge", "Sponge", (0.17, 0.36), (-0.09, 0.09))
+            _place_non_overlapping("ycb_mug_1", "025_mug", "Mug", (0.17, 0.36), (-0.09, 0.09))
+
+        elif self.scenario_type == "cluttered_retrieval":
+            _add_item("ycb_tray_1", "ycb_tray", (0.26, 0.19), "Organizer Tray", 0.0)
+            # Place target marker in central workspace, surrounded by taller/adjacent clutter
+            mx = round(rng.uniform(0.21, 0.27), 4)
+            mz = round(rng.uniform(-0.05, 0.02), 4)
+            _add_item("ycb_marker_1", "040_large_marker", (mx, mz), "Marker", rng.uniform(-0.4, 0.4))
+            _place_non_overlapping("ycb_can_1", "005_tomato_soup_can", "Soup Can", (mx - 0.10, mx + 0.11), (mz - 0.14, mz - 0.06))
+            _place_non_overlapping("ycb_gelatin_1", "009_gelatin_box", "Gelatin Box", (0.16, 0.24), (-0.20, -0.09))
+            _place_non_overlapping("ycb_sponge_1", "026_sponge", "Sponge", (0.28, 0.36), (-0.02, 0.08))
+            _place_non_overlapping("ycb_apple_1", "013_apple", "Apple", (0.16, 0.24), (-0.24, -0.14))
+
+        elif self.scenario_type == "packing":
+            _add_item("ycb_tray_1", "ycb_tray", (0.26, 0.18), "Packing Container", 0.0)
+            _place_non_overlapping("ycb_marker_1", "040_large_marker", "Marker", (0.18, 0.34), (-0.22, 0.02))
+            _place_non_overlapping("ycb_gelatin_1", "009_gelatin_box", "Gelatin Box", (0.18, 0.34), (-0.22, 0.02))
+            _place_non_overlapping("ycb_sponge_1", "026_sponge", "Sponge", (0.18, 0.34), (-0.22, 0.02))
+            _place_non_overlapping("ycb_apple_1", "013_apple", "Apple", (0.18, 0.34), (-0.22, 0.02))
+
+        lighting = {
+            "diffuse": (round(rng.uniform(0.60, 1.02), 3), round(rng.uniform(0.60, 1.00), 3), round(rng.uniform(0.58, 0.98), 3)),
+            "ambient": (round(rng.uniform(0.22, 0.42), 3), round(rng.uniform(0.22, 0.42), 3), round(rng.uniform(0.24, 0.44), 3)),
+        }
+
+        return {
+            "scenario_type": self.scenario_type,
+            "difficulty": self.difficulty,
+            "seed": self.seed,
+            "spawns": spawns,
+            "lighting": lighting,
+            "rgb_noise_std": preset["rgb_noise_std"],
+            "depth_noise_std": preset["depth_noise_std"],
+        }
+
+    def apply_to_sim(self, sim: Any, camera: Optional[Any] = None) -> Dict[str, Any]:
+        """Generates the realistic workcell and applies spawns, lighting, and noise."""
+        scene = self.generate()
+        if hasattr(sim, "load_custom_spawns"):
+            sim.load_custom_spawns(scene["spawns"], scenario=scene["scenario_type"])
+        if hasattr(sim, "set_lighting"):
+            sim.set_lighting(diffuse=scene["lighting"]["diffuse"], ambient=scene["lighting"]["ambient"])
+        if camera is not None:
+            camera.rgb_noise_std = float(scene["rgb_noise_std"])
+            camera.depth_noise_std = float(scene["depth_noise_std"])
+        return scene

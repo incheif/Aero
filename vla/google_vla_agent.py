@@ -229,8 +229,40 @@ class GoogleVLAAgent:
         self.execution_status = "REASONING"
         self.latest_thought = f"Google VLA analyzing visual frame for instruction: '{instruction}'..."
 
-        # 1. Cognitive Pre-Processing & Feasibility Validation (LLM or deterministic rule engine)
-        interpretation = self.interpreter.interpret(instruction)
+        # 1. Cognitive Pre-Processing & Feasibility Validation using current observed inventory
+        observed_inventory = None
+        if semantic_mapper is not None and hasattr(semantic_mapper, "entities"):
+            observed_inventory = [
+                {
+                    "id": e.id,
+                    "name": e.name,
+                    "semantic_label": getattr(e, "semantic_label", "") or getattr(e, "category", ""),
+                    "category": getattr(e, "category", ""),
+                    "shape": getattr(e, "estimated_shape", ""),
+                    "color": getattr(e, "color", ""),
+                }
+                for e in semantic_mapper.entities.values()
+                if e.id != "target_pad" and getattr(e, "status", "ACTIVE") != "LOST"
+            ]
+        interpretation = self.interpreter.interpret(instruction, observed_inventory=observed_inventory)
+
+        # Handle semantic YCB / household manipulation
+        if interpretation.get("action_type") == "SEMANTIC_MANIPULATION":
+            self.execution_status = "EXECUTING"
+            self.latest_thought = interpretation.get("thought", "Executing perception-driven semantic manipulation.")
+            self.active_plan = interpretation.get("steps", [])
+            self.latest_grounding = []
+            return {
+                "is_possible": True,
+                "status": "OK",
+                "action_type": "SEMANTIC_MANIPULATION",
+                "source": "Perception-Grounded Semantic Planner",
+                "thought": self.latest_thought,
+                "interpretation": interpretation,
+                "plan": self.active_plan,
+                "grounding": [],
+                "cost_summary": self.cost_tracker.to_dict(),
+            }
 
         # Handle physically impossible or out-of-scope instructions
         if not interpretation.get("is_possible", True) or interpretation.get("status") == "IMPOSSIBLE":

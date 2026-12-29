@@ -151,17 +151,19 @@ class TargetGrounder:
         into grounded source entity, optional destination entity/position, and action type.
         """
         text = instruction.strip().lower()
-        # Split into source and destination clauses if ' in ', ' into ', ' onto ', ' on '
+        # Split into source and destination clauses if ' inside ', ' into ', ' in ', ' onto ', ' on '
         src_clause = text
         dst_clause = ""
-        for prep in (" into ", " in ", " onto ", " on "):
+        for prep in (" inside ", " into ", " in ", " onto ", " on "):
             if prep in text:
                 parts = text.split(prep, 1)
                 src_clause = parts[0]
                 dst_clause = parts[1]
                 break
 
-        # Strip common verbs and articles using word boundaries
+        # Strip common verbs, articles, and trailing qualifier clauses
+        src_clause = re.sub(r"\bfrom\s+(?:the\s+)?cluttered\s+workspace\b", " ", src_clause)
+        src_clause = re.sub(r"\band\s+(?:place|put|drop)\s+it\b", " ", src_clause)
         src_clause = re.sub(
             r"\b(retrieve|pick up|grab|grasp|place|put|move|take|the|a|an|from clutter|in clutter)\b",
             " ",
@@ -171,6 +173,7 @@ class TargetGrounder:
 
         dst_res = None
         if dst_clause:
+            dst_clause = re.sub(r"\bwithout\s+disturbing\b.*$", " ", dst_clause)
             dst_clause = re.sub(r"\b(the|a|an)\b", " ", dst_clause)
             dst_res = self.ground(" ".join(dst_clause.split()), tcp_pos=tcp_pos)
 

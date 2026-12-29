@@ -120,21 +120,41 @@ class InstructionInterpreter:
         if cleaned:
             self.model_name = cleaned
 
-    def interpret(self, instruction: str) -> Dict[str, Any]:
+    def interpret(
+        self,
+        instruction: str,
+        observed_inventory: Optional[List[Dict[str, Any]]] = None,
+    ) -> Dict[str, Any]:
         """
         Interprets the user instruction with cognitive physical feasibility validation.
-        1. Runs exhaustive physical affordance validation first. If the request violates workcell
-           limits (e.g. >2 distinct towers, >5 layers, duplicate colors, destructive/ballistic actions),
-           it immediately rejects the command and returns a clear, specific explanation.
-        2. If physically possible and an API key is set, invokes Google Gemini for multimodal reasoning.
-        3. Enforces feasibility guardrails on LLM output, falling back to the deterministic rule engine.
+        Uses `observed_inventory` (from perception) when provided instead of assuming
+        the hardcoded 6-cube tabletop.
         """
         raw_cmd = instruction.strip()
 
         # Step 1: Pre-validation of physical feasibility and workcell affordances
-        feasibility_rejection = self._check_physical_feasibility(raw_cmd)
+        feasibility_rejection = self._check_physical_feasibility(raw_cmd, observed_inventory=observed_inventory)
         if feasibility_rejection is not None:
             return feasibility_rejection
+
+        # Check if command targets observed YCB / household semantic objects
+        if observed_inventory:
+            sem_labels = {
+                str(o.get("semantic_label") or o.get("category") or o.get("shape") or "").lower()
+                for o in observed_inventory
+            }
+            ycb_cats = {"marker", "can", "box", "mug", "bowl", "apple", "sponge", "tray", "container"}
+            cmd_l = raw_cmd.lower()
+            if (sem_labels & ycb_cats) or any(re.search(rf"\b{c}\b", cmd_l) for c in ycb_cats if c in sem_labels or c in ("container",)):
+                return {
+                    "is_possible": True,
+                    "status": "OK",
+                    "action_type": "SEMANTIC_MANIPULATION",
+                    "target_blocks": [],
+                    "steps": [{"action": "PERCEIVED_PICK_AND_PLACE", "instruction": raw_cmd}],
+                    "reason": "Grounded against current perceived object inventory.",
+                    "thought": f"Executing semantic manipulation over observed inventory: {sorted(sem_labels - {''})}",
+                }
 
         # Step 2: LLM Classification if configured
         if self.api_key and getattr(self, "execution_mode", "auto") != "deterministic":
@@ -143,7 +163,7 @@ class InstructionInterpreter:
                 if llm_result:
                     # Enforce feasibility guardrails on LLM output
                     if llm_result.get("is_possible", True):
-                        override = self._check_physical_feasibility(raw_cmd)
+                        override = self._check_physical_feasibility(raw_cmd, observed_inventory=observed_inventory)
                         if override is not None:
                             return override
                     return llm_result
@@ -153,7 +173,11 @@ class InstructionInterpreter:
         # Step 3: Deterministic Rule Engine for valid manipulation tasks
         return self._rule_based_interpretation(raw_cmd)
 
-    def _check_physical_feasibility(self, raw_cmd: str) -> Optional[Dict[str, Any]]:
+    def _check_physical_feasibility(
+        self,
+        raw_cmd: str,
+        observed_inventory: Optional[List[Dict[str, Any]]] = None,
+    ) -> Optional[Dict[str, Any]]:
         """
         Comprehensive cognitive affordance and physical feasibility validator.
         Evaluates the requested command against rigid-body workcell constraints:
@@ -436,18 +460,30 @@ class InstructionInterpreter:
                 }
 
         # -------------------------------------------------------------
-        # H. NON-EXISTENT OBJECTS
+        # H. NON-EXISTENT OBJECTS (checked against observed_inventory when available)
         # -------------------------------------------------------------
+        observed_tokens = set()
+        if observed_inventory:
+            for item in observed_inventory:
+                for k in ("semantic_label", "category", "shape", "color", "color_name", "name"):
+                    v = str(item.get(k) or "").strip().lower()
+                    if v:
+                        observed_tokens.update(v.split())
+            if "tray" in observed_tokens or "bowl" in observed_tokens:
+                observed_tokens.update(("container", "bin"))
+
         for bad_obj in NON_EXISTENT_OBJECTS:
+            if bad_obj in observed_tokens:
+                continue
             if re.search(rf"\b{bad_obj}\b", cmd) and not any(k in cmd for k in ("block", "cube", "pad", "table", "arm")):
+                inv_desc = ", ".join(sorted(observed_tokens)) if observed_tokens else "Red Cube, Blue Cube, Yellow Cube, Green Cube, Orange Cube"
                 return {
                     "is_possible": False,
                     "status": "IMPOSSIBLE",
                     "action_type": "REJECTED",
                     "reason": (
-                        f"❌ Not Possible: '{bad_obj}' is not present in the workcell. "
-                        "The tabletop environment contains: Red Cube, Blue Cube, Yellow Cube, "
-                        "Green Cube, Orange Cube, and the landing pads."
+                        f"❌ Not Possible: '{bad_obj}' is not present in the observed workcell. "
+                        f"Observed inventory: {inv_desc}."
                     ),
                     "thought": f"Command rejected: Entity '{bad_obj}' not found in 3D perception memory."
                 }

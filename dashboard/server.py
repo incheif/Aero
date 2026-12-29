@@ -20,7 +20,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Request
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, StreamingResponse, FileResponse
 from pydantic import BaseModel
 
 # Add project root to sys.path
@@ -40,6 +40,8 @@ from simulation.constants import (
 )
 from simulation.physics_engine import RobotArmSimulation
 from simulation.mujoco_engine import MujocoSimulation, MUJOCO_AVAILABLE
+from simulation.scenario_generator import RealisticWorkcellGenerator, REALISTIC_SCENARIO_TYPES
+from simulation.ycb_objects import ensure_ycb_visual_meshes
 from simulation.camera import (
     render_camera_frame,
     render_depth_frame,
@@ -59,6 +61,8 @@ from perception.tracker import MultiObjectTracker
 from vla.semantic_mapper import SemanticSpatialMapper
 from vla.frontier_explorer import TabletopFrontierExplorer
 from vla.target_grounding import TargetGrounder
+from vla.grasp_planner import PerceivedGraspPlanner
+from vla.perceived_pick_place import PerceivedPickPlaceExecutor
 from vla.execution_monitor import ExecutionMonitor
 from vla.cost_tracker import DEFAULT_MODEL, redact_api_key, sanitize_api_key
 from vla.google_vla_agent import GoogleVLAAgent
@@ -131,6 +135,14 @@ class RealismRequest(BaseModel):
 class ScenarioRequest(BaseModel):
     scenario: str = "cubes"
     randomize: bool = False
+    difficulty: str = "medium"
+    seed: int = 42
+    grasp_mode: Optional[str] = None
+    session_id: Optional[str] = None
+
+
+class GraspModeRequest(BaseModel):
+    grasp_mode: str = "kinematic"
     session_id: Optional[str] = None
 
 
@@ -148,6 +160,9 @@ class UserSession:
         self.tracker = MultiObjectTracker()
         self.mapper = SemanticSpatialMapper()
         self.target_grounder = TargetGrounder(self.mapper)
+        self.grasp_planner = PerceivedGraspPlanner()
+        self.scenario_difficulty: str = "medium"
+        self.scenario_seed: int = 42
         self.execution_monitor = ExecutionMonitor()
         self.explorer = TabletopFrontierExplorer()
         # Web sessions require explicit per-session BYOK; never inherit host .env credentials
@@ -470,6 +485,34 @@ class UserSession:
                 explanation=rej_reason,
                 severity="error",
             )
+            return result
+
+        if result.get("action_type") == "SEMANTIC_MANIPULATION":
+            self.vla_agent.execution_status = "EXECUTING"
+            self.log_event(
+                "vla",
+                "SEMANTIC_PLAN",
+                f"Executing perception-driven manipulation: \"{cmd}\"",
+                f"Grasp mode: {getattr(self.sim, 'grasp_mode', 'kinematic')} · Using RGB-D perception & geometry planner.",
+            )
+
+            async def _run_semantic():
+                exe = PerceivedPickPlaceExecutor(self.sim)
+                out = await asyncio.to_thread(exe.execute_instruction, cmd)
+                self.vla_agent.execution_status = "COMPLETED" if out.get("success") else "FAILED"
+                self.vla_agent.latest_thought = (
+                    f"Completed semantic pick-and-place ({out.get('source_label', 'object')}) in {out.get('attempt', 1)} attempt(s)."
+                    if out.get("success")
+                    else f"Semantic manipulation failed: {out.get('reason', 'unknown')}"
+                )
+                self.log_event(
+                    "vla",
+                    "COMPLETED" if out.get("success") else "FAILED",
+                    self.vla_agent.latest_thought,
+                    f"Events: {len(out.get('events', []))}",
+                )
+
+            asyncio.create_task(_run_semantic())
             return result
 
         # 2. Segment target block & project 2D camera pixels to 3D metric coordinates
@@ -943,6 +986,9 @@ class UserSession:
             "type": "telemetry",
             "session_id": self.session_id,
             "scenario": getattr(self.sim, "scenario", "cubes"),
+            "difficulty": getattr(self, "scenario_difficulty", "medium"),
+            "seed": getattr(self, "scenario_seed", 42),
+            "grasp_mode": getattr(self.sim, "grasp_mode", "kinematic"),
             "tick": snapshot["tick"],
             "fps": round(self.current_fps, 1),
             "joints": snapshot["joints"],
@@ -962,14 +1008,32 @@ class UserSession:
             "semantic_map": self.mapper.to_dict(),
             "perception": {
                 "tracks": [t.to_dict() for t in self.tracker.tracks.values()],
+                "perceived_objects": [
+                    {
+                        "id": e.id,
+                        "semantic_label": getattr(e, "semantic_label", e.category),
+                        "color": e.color,
+                        "estimated_pose": [round(float(v), 4) for v in e.position],
+                        "dimensions": [round(float(v), 4) for v in e.bounding_box],
+                        "confidence": round(float(e.confidence), 3),
+                        "yaw_rad": round(float(getattr(e, "yaw_rad", 0.0)), 3),
+                        "grasp_candidates": [
+                            {"approach": g.approach_axis, "jaw_span": round(g.jaw_span, 4), "quality": round(g.quality, 2)}
+                            for g in self.grasp_planner.generate_candidates(e)[:3]
+                        ],
+                    }
+                    for e in self.mapper.entities.values()
+                    if e.id != "target_pad" and getattr(e, "status", "ACTIVE") != "LOST"
+                ],
                 "count": len(self.tracker.tracks),
-                "camera_model": "orthographic_128x128",
+                "camera_model": f"perspective_{self.camera.size}x{self.camera.size}" if getattr(self.sim, "scenario", "cubes") not in ("cubes", "mixed") else "orthographic_128x128",
                 "calibrated": True,
                 "execution_phase": self.execution_monitor.current_phase,
                 "mode": "perception_estimated",
+                "ground_truth_separated": True,
                 "target_block_id": self.active_target_block_id,
                 "detected_count": len(self.detected_blobs),
-                "camera_res": "128x128",
+                "camera_res": f"{self.camera.size}x{self.camera.size}",
             },
             "frontier": self.explorer.to_dict(),
             "vla": {
@@ -1520,40 +1584,78 @@ async def api_sim_realism(req: RealismRequest, request: Request):
     }
 
 
+@app.post("/api/sim/grasp_mode")
+async def api_sim_grasp_mode(req: GraspModeRequest, request: Request):
+    sid = extract_session_id(request, req.session_id)
+    sess = session_manager.get_or_create(sid)
+    if sess.is_suspended:
+        sess.resume()
+    mode = "physical" if str(req.grasp_mode).strip().lower() == "physical" else "kinematic"
+    if hasattr(sess.sim, "set_grasp_mode"):
+        sess.sim.set_grasp_mode(mode)
+    sess._ws_last_serialized.clear()
+    sess.log_event("system", "GRASP_MODE", f"Switched grasping mode to {mode.upper()}.", "Physical mode uses MuJoCo contact-based forces without kinematic attachment." if mode == "physical" else "Kinematic mode uses SE(3) attachment for primitive regression.")
+    return {"status": "ok", "grasp_mode": mode}
+
+
+@app.get("/api/ycb/mesh/{mesh_key}")
+async def api_ycb_mesh(mesh_key: str):
+    safe_key = "".join(c for c in mesh_key if c.isalnum() or c in ("_", "-"))
+    paths = ensure_ycb_visual_meshes()
+    if safe_key not in paths:
+        raise HTTPException(status_code=404, detail=f"Unknown mesh: {safe_key}")
+    return FileResponse(paths[safe_key])
+
+
 @app.post("/api/sim/scenario")
 async def api_sim_scenario(req: ScenarioRequest, request: Request):
     sid = extract_session_id(request, req.session_id)
     sess = session_manager.get_or_create(sid)
     if sess.is_suspended:
         sess.resume()
-    clean_scenario = "mixed" if str(req.scenario).strip().lower() == "mixed" else "cubes"
+    raw_scen = str(req.scenario).strip().lower()
+    valid_ycb = ("ycb_tabletop", "ycb_clutter", "ycb_tray_task") + REALISTIC_SCENARIO_TYPES
+    clean_scenario = raw_scen if raw_scen in (("cubes", "mixed") + valid_ycb) else "cubes"
     sess.controller.stop()
     sess.orchestrator.stop_task()
     sess.color_seek_active = False
     sess.explorer.is_exploring = False
-    if hasattr(sess.sim, "set_scenario"):
-        sess.sim.set_scenario(clean_scenario, randomize=req.randomize)
+    sess.scenario_difficulty = req.difficulty
+    sess.scenario_seed = int(req.seed)
+
+    if req.grasp_mode in ("physical", "kinematic") and hasattr(sess.sim, "set_grasp_mode"):
+        sess.sim.set_grasp_mode(req.grasp_mode)
+
+    if clean_scenario in REALISTIC_SCENARIO_TYPES:
+        sess.camera = SimulationCamera(sess.sim, size=256)
+        RealisticWorkcellGenerator(clean_scenario, difficulty=req.difficulty, seed=int(req.seed)).apply_to_sim(sess.sim, camera=sess.camera)
+    elif clean_scenario in ("ycb_tabletop", "ycb_clutter", "ycb_tray_task"):
+        sess.camera = SimulationCamera(sess.sim, size=256)
+        if hasattr(sess.sim, "set_scenario"):
+            sess.sim.set_scenario(clean_scenario, randomize=req.randomize)
     else:
-        sess.sim.reset(randomize=req.randomize)
+        sess.camera = SimulationCamera(sess.sim, size=128)
+        if hasattr(sess.sim, "set_scenario"):
+            sess.sim.set_scenario(clean_scenario, randomize=req.randomize)
+        else:
+            sess.sim.reset(randomize=req.randomize)
+
+    sess.tracker = MultiObjectTracker()
     obs = sess.camera.capture()
     robot_obs = sess.robot_sensor.get_state()
-    dets = sess.localizer.localize(sess.detector.detect(obs), obs)
+    dets = sess.localizer.localize(sess.detector.detect(obs, robot_state=robot_obs), obs)
     tracks = sess.tracker.update(dets)
     sess.mapper.update_from_perception(tracks, robot_obs)
     sess._ws_last_serialized.clear()
     sess.vla_agent.execution_status = "IDLE"
-    sess.vla_agent.latest_thought = (
-        "Mixed Shapes scenario active: Cubes, Disks, Spheres, and Pyramids loaded."
-        if clean_scenario == "mixed"
-        else "Standard Cubes scenario active."
-    )
+    sess.vla_agent.latest_thought = f"Scenario '{clean_scenario}' active (difficulty={req.difficulty}, seed={req.seed}, grasp={getattr(sess.sim, 'grasp_mode', 'kinematic')})."
     sess.log_event(
         "system",
         "SCENARIO",
-        f"Switched workcell objects to {clean_scenario.upper()} mode.",
-        "Loaded shape-aware geometry and SPOTS stability affordances." if clean_scenario == "mixed" else "Restored 6 standard 55mm cubes.",
+        f"Switched workcell to {clean_scenario.upper()} ({req.difficulty}, seed={req.seed}).",
+        f"Tracked {len(tracks)} perceived entities via RGB-D camera.",
     )
-    return {"status": "ok", "scenario": clean_scenario}
+    return {"status": "ok", "scenario": clean_scenario, "difficulty": req.difficulty, "seed": int(req.seed), "grasp_mode": getattr(sess.sim, "grasp_mode", "kinematic")}
 
 
 @app.post("/api/sim/nudge")

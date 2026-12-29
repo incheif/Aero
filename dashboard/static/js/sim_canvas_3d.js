@@ -175,17 +175,24 @@ class SimCanvas3D {
     this.animate();
   }
 
-  _buildObjectGeometry(shape) {
-    if (shape === 'disk') {
-      return new THREE.CylinderGeometry(0.032, 0.032, 0.022, 28);
+  _buildObjectGeometry(shape, dimensions) {
+    const dims = Array.isArray(dimensions) && dimensions.length === 3 ? dimensions : null;
+    if (shape === 'disk' || shape === 'cylinder') {
+      const r = dims ? Math.max(0.012, 0.5 * Math.max(dims[0], dims[2])) : 0.032;
+      const h = dims ? Math.max(0.012, dims[1]) : 0.022;
+      return new THREE.CylinderGeometry(r, r, h, 28);
     }
     if (shape === 'sphere') {
-      return new THREE.SphereGeometry(0.025, 24, 20);
+      const r = dims ? Math.max(0.012, 0.5 * Math.max(dims[0], dims[1], dims[2])) : 0.025;
+      return new THREE.SphereGeometry(r, 24, 20);
     }
     if (shape === 'pyramid') {
       const g = new THREE.ConeGeometry(0.036, 0.055, 4);
       g.rotateY(Math.PI / 4);
       return g;
+    }
+    if (dims) {
+      return new THREE.BoxGeometry(dims[0], dims[1], dims[2]);
     }
     return new THREE.BoxGeometry(0.055, 0.055, 0.055);
   }
@@ -193,13 +200,27 @@ class SimCanvas3D {
   // Dynamic Block & Shape Management
   updateBlocks(blocks) {
     if (!blocks || !Array.isArray(blocks)) return;
+    const activeIds = new Set(blocks.map((b) => b.id));
+    Object.keys(this.cubes).forEach((oldId) => {
+      if (!activeIds.has(oldId)) {
+        const oldMesh = this.cubes[oldId];
+        this.scene.remove(oldMesh);
+        if (oldMesh.geometry) oldMesh.geometry.dispose();
+        if (oldMesh.material) oldMesh.material.dispose();
+        delete this.cubes[oldId];
+        if (this.cubeTargets) delete this.cubeTargets[oldId];
+      }
+    });
+
     blocks.forEach((b) => {
       const targetShape = b.shape || 'cube';
+      const dims = b.dimensions || null;
+      const geomKey = `${targetShape}:${dims ? dims.join(',') : 'default'}`;
       let mesh = this.cubes[b.id];
       const hex = parseInt(b.color.replace('#', '0x'), 16);
       const colorObj = new THREE.Color(hex);
 
-      if (mesh && mesh.userData && mesh.userData.shape !== targetShape) {
+      if (mesh && mesh.userData && mesh.userData.geomKey !== geomKey) {
         this.scene.remove(mesh);
         if (mesh.geometry) mesh.geometry.dispose();
         if (mesh.material) mesh.material.dispose();
@@ -207,7 +228,7 @@ class SimCanvas3D {
       }
 
       if (!mesh) {
-        const geo = this._buildObjectGeometry(targetShape);
+        const geo = this._buildObjectGeometry(targetShape, dims);
         const mat = new THREE.MeshStandardMaterial({
           color: colorObj,
           roughness: targetShape === 'sphere' ? 0.16 : 0.22,
@@ -216,7 +237,7 @@ class SimCanvas3D {
           emissiveIntensity: 0.36,
         });
         mesh = new THREE.Mesh(geo, mat);
-        mesh.userData = { shape: targetShape };
+        mesh.userData = { shape: targetShape, geomKey };
         mesh.castShadow = true;
         mesh.receiveShadow = true;
         mesh.position.set(b.position[0], b.position[1], b.position[2]);

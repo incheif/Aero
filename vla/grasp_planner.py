@@ -10,7 +10,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple, Any
 
-from simulation.constants import TABLE_TOP_Y, MAX_ALTITUDE_CLAMP
+from simulation.constants import TABLE_TOP_Y, MAX_ALTITUDE_CLAMP, ARM_MOUNT, PICK_Y
 from simulation.object_model import (
     ObjectGeometry,
     GraspCandidate,
@@ -112,16 +112,21 @@ class PerceivedGraspPlanner:
             return candidates
 
         base_cands = compute_grasp_candidates(geom)
+        base_yaw = math.atan2(-cz, cx - ARM_MOUNT[0])
         for c in base_cands:
-            # Align gripper roll with estimated object yaw
-            aligned_roll = ((yaw_rad + c.wrist_roll + math.pi) % (2.0 * math.pi)) - math.pi
-            gy = min(MAX_ALTITUDE_CLAMP, cy + c.offset_y)
+            # At world_yaw = 0, jaws open along +Z (perpendicular to +X).
+            # In RGBDObjectDetector, yaw_rad is the angle of geom.dx from +X toward +Z.
+            # When dx >= dz, jaws should open perpendicular to yaw_rad -> world_yaw = -yaw_rad.
+            # When dz > dx, jaws should open along yaw_rad -> world_yaw = -yaw_rad + pi/2.
+            narrow_yaw = -yaw_rad if geom.dx >= geom.dz else (-yaw_rad + math.pi * 0.5)
+            aligned_roll = ((base_yaw - narrow_yaw + math.pi) % (2.0 * math.pi)) - math.pi
+            gy = min(MAX_ALTITUDE_CLAMP, max(PICK_Y, cy + c.offset_y + 0.022))
             candidates.append(
                 PlannedGrasp(
                     target_pos=(cx, gy, cz),
-                    hover_pos=(cx, min(MAX_ALTITUDE_CLAMP, gy + 0.15), cz),
+                    hover_pos=(cx, min(MAX_ALTITUDE_CLAMP, gy + 0.14), cz),
                     wrist_roll=aligned_roll,
-                    pitch=c.pitch,
+                    pitch=-1.50 if c.pitch < -1.0 else c.pitch,
                     jaw_span=c.jaw_span,
                     approach_axis=c.approach_axis,
                     quality=c.quality,
@@ -259,3 +264,47 @@ class PerceivedGraspPlanner:
             reason="stable_placement",
             constraints=constraints,
         )
+
+    def check_transport_clearance(
+        self,
+        start_xz: Tuple[float, float],
+        end_xz: Tuple[float, float],
+        held_entity: Any,
+        obstacles: List[Dict[str, Any]],
+        ignore_ids: Tuple[str, ...] = (),
+        transport_y: float = TABLE_TOP_Y + 0.16,
+    ) -> Tuple[bool, List[str]]:
+        """
+        Evaluate collision clearance for both the carried object and the gripper
+        along the elevated transport corridor from start_xz to end_xz.
+        """
+        geom = self.geometry_from_entity(held_entity)
+        carried_r = geom.max_horizontal_radius + 0.015
+        sx, sz = float(start_xz[0]), float(start_xz[1])
+        ex, ez = float(end_xz[0]), float(end_xz[1])
+        dx, dz = ex - sx, ez - sz
+        seg_len_sq = dx * dx + dz * dz
+        blocking: List[str] = []
+
+        for obs in obstacles:
+            oid = str(obs.get("id", ""))
+            if oid in ignore_ids:
+                continue
+            ox, oy, oz = obs["position"]
+            oh = float(obs.get("dimensions", [0.05, 0.05, 0.05])[1]) if obs.get("dimensions") else 0.05
+            # Check if obstacle top could reach carried object bottom during transport
+            obs_top = oy + oh * 0.5
+            carried_bottom = transport_y - geom.dy * 0.5 - 0.02
+            if obs_top < carried_bottom:
+                continue
+            if seg_len_sq < 1e-8:
+                dist = math.hypot(ox - sx, oz - sz)
+            else:
+                t = max(0.0, min(1.0, ((ox - sx) * dx + (oz - sz) * dz) / seg_len_sq))
+                px, pz = sx + t * dx, sz + t * dz
+                dist = math.hypot(ox - px, oz - pz)
+            obs_r = float(obs.get("radius", 0.035))
+            if dist < (carried_r + obs_r):
+                blocking.append(oid)
+
+        return (len(blocking) == 0), blocking

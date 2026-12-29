@@ -24,8 +24,9 @@ from perception.models import TrackedObject
 class PerceptionPipeline:
     """End-to-end sensor-only perception pipeline."""
 
-    def __init__(self, sim: Any):
-        self.camera = SimulationCamera(sim)
+    def __init__(self, sim: Any, camera_size: int = 256):
+        self.camera = SimulationCamera(sim, size=camera_size)
+        self.wrist_camera = SimulationCamera(sim, size=128, camera_name="wrist_cam")
         self.robot_sensor = SimulationRobotStateSensor(sim)
         self.detector = BlockColorDetector()
         self.localizer = Object3DLocalizer()

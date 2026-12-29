@@ -11,6 +11,8 @@ import copy
 # Timing & Physics
 FIXED_DT: float = 1.0 / 60.0
 PHYS_HZ: int = 60
+PHYSICS_SUBSTEPS: int = 4
+PHYSICS_DT: float = FIXED_DT / PHYSICS_SUBSTEPS  # 1/240 s per physics substep
 VLA_POLICY_HZ: int = 5
 MAX_SUBSTEPS: int = 5
 GRAVITY_Y: float = -9.81
@@ -34,8 +36,8 @@ LINK_SIZE: float = 0.05
 JAW_LENGTH: float = 0.095
 JAW_HEIGHT: float = 0.048
 JAW_THICKNESS: float = 0.014
-JAW_MIN_SEP: float = 0.069   # Pad-to-pad distance when fully closed on cube
-JAW_MAX_SEP: float = 0.125   # Pad-to-pad distance when fully open
+JAW_MIN_SEP: float = 0.018   # Center-to-center distance when closed (4mm pad-to-pad gap)
+JAW_MAX_SEP: float = 0.106   # Center-to-center distance when open (92mm pad-to-pad gap)
 GRASP_DEPTH: float = 0.05    # Mid-finger TCP pinch point forward of palm
 WRIST_WORLD_PITCH: float = -0.12 # Slight downward tilt for tabletop manipulation
 

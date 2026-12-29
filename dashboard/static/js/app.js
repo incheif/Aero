@@ -608,6 +608,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if (data.scenario && typeof updateScenarioButton === 'function') {
       updateScenarioButton(data.scenario);
     }
+    if (data.grasp_mode) {
+      const gmSel = document.getElementById('grasp-mode-select');
+      if (gmSel && gmSel.value !== data.grasp_mode) gmSel.value = data.grasp_mode;
+    }
 
     // 2. Update Header FPS & Ticks
     const fpsEl = document.getElementById('fps-metric');
@@ -839,7 +843,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (confBadge) confBadge.innerText = `${Math.round((p.confidence_avg || 0.96) * 100)}% CONF`;
 
       if (p.tracks) {
-        updatePerceptionTracks(p.tracks);
+        updatePerceptionTracks(p.tracks, p.perceived_objects);
       }
 
       if (targetLabel) {
@@ -1477,7 +1481,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   let lastTracksHtml = '';
-  function updatePerceptionTracks(tracks) {
+  function updatePerceptionTracks(tracks, perceivedObjects) {
     const summaryEl = document.getElementById('perception-tracks-summary');
     const tbody = document.getElementById('perception-tracks-body');
     if (!summaryEl && !tbody) return;
@@ -1488,11 +1492,17 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
+    const pobjById = {};
+    if (Array.isArray(perceivedObjects)) {
+      perceivedObjects.forEach((po) => { pobjById[po.id] = po; });
+    }
+
     if (summaryEl) {
       const summaryHtml = tracks.map((t) => {
-        const cName = t.color_name ? (t.color_name.charAt(0).toUpperCase() + t.color_name.slice(1)) : (t.class_name || 'Block');
+        const sem = t.semantic_label || t.estimated_shape || t.class_name || 'object';
+        const cLabel = t.color_name ? `${t.color_name.charAt(0).toUpperCase() + t.color_name.slice(1)} ${sem}` : sem;
         const cDot = t.color_rgb ? `rgb(${t.color_rgb[0]}, ${t.color_rgb[1]}, ${t.color_rgb[2]})` : '#38bdf8';
-        return `<span class="scene-object-chip"><span class="color-dot" style="background-color: ${cDot};"></span>${cName}</span>`;
+        return `<span class="scene-object-chip"><span class="color-dot" style="background-color: ${cDot};"></span>${cLabel}</span>`;
       }).join('');
       if (summaryHtml !== lastTracksHtml) {
         lastTracksHtml = summaryHtml;
@@ -1504,16 +1514,19 @@ document.addEventListener('DOMContentLoaded', () => {
     let html = '';
     tracks.forEach((t) => {
       const pos = t.position || [0, 0, 0];
-      const cName = t.color_name ? (t.color_name.charAt(0).toUpperCase() + t.color_name.slice(1) + ' Cube') : (t.class_name || 'Block');
+      const sem = t.semantic_label || t.estimated_shape || t.class_name || 'object';
+      const cName = t.color_name ? `${t.color_name.charAt(0).toUpperCase() + t.color_name.slice(1)} ${sem}` : sem;
       const cDot = t.color_rgb ? `rgb(${t.color_rgb[0]}, ${t.color_rgb[1]}, ${t.color_rgb[2]})` : '#38bdf8';
-      const conf = Math.round((t.confidence || 0.95) * 100);
+      const conf = Math.round((t.confidence || 0.90) * 100);
       const isAct = t.state === 'ACTIVE';
+      const po = pobjById[t.track_id];
+      const nGrasp = po && Array.isArray(po.grasp_candidates) ? po.grasp_candidates.length : 0;
 
       html += `
         <tr>
           <td><span class="track-id-badge">${t.track_id}</span></td>
-          <td><span class="color-dot" style="background-color: ${cDot};"></span>${cName}</td>
-          <td class="est-pos-val">[${pos[0].toFixed(2)}, ${pos[1].toFixed(2)}, ${pos[2].toFixed(2)}] <small style="color: #71717a; font-size: 0.58rem;">(est)</small></td>
+          <td><span class="color-dot" style="background-color: ${cDot};"></span>${cName} <small style="color:#a1a1aa;">(${nGrasp}g)</small></td>
+          <td class="est-pos-val">[${pos[0].toFixed(2)}, ${pos[1].toFixed(2)}, ${pos[2].toFixed(2)}] <small style="color: #71717a; font-size: 0.58rem;">(perceived)</small></td>
           <td>${conf}%</td>
           <td><span style="color: ${isAct ? '#10b981' : '#f59e0b'}; font-weight: 600; font-size: 0.60rem;">${t.state || 'ACTIVE'}</span></td>
         </tr>
@@ -1847,10 +1860,48 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btn-rest-main')?.addEventListener('click', triggerRestArm);
   let currentScenario = 'cubes';
   function updateScenarioButton(scenario) {
-    currentScenario = scenario === 'mixed' ? 'mixed' : 'cubes';
+    currentScenario = scenario || 'cubes';
     const lbl = document.getElementById('scenario-toggle-label');
     if (lbl) lbl.innerText = currentScenario === 'mixed' ? 'Cubes Mode' : 'Mixed Shapes';
+    const sel = document.getElementById('scenario-select');
+    if (sel && sel.value !== currentScenario) sel.value = currentScenario;
   }
+
+  async function applyEnvironmentSelection() {
+    const scen = document.getElementById('scenario-select')?.value || 'cubes';
+    const diff = document.getElementById('difficulty-select')?.value || 'medium';
+    const seed = parseInt(document.getElementById('seed-input')?.value || '42', 10) || 42;
+    const gm = document.getElementById('grasp-mode-select')?.value || 'kinematic';
+    try {
+      const res = await sessionFetch('/api/sim/scenario', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scenario: scen, difficulty: diff, seed: seed, grasp_mode: gm, randomize: false })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        updateScenarioButton(data.scenario);
+      }
+    } catch (err) {
+      console.error('Error applying environment:', err);
+    }
+  }
+
+  async function switchGraspMode() {
+    const gm = document.getElementById('grasp-mode-select')?.value || 'kinematic';
+    try {
+      await sessionFetch('/api/sim/grasp_mode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ grasp_mode: gm })
+      });
+    } catch (err) {
+      console.error('Error switching grasp mode:', err);
+    }
+  }
+
+  document.getElementById('btn-apply-env')?.addEventListener('click', applyEnvironmentSelection);
+  document.getElementById('grasp-mode-select')?.addEventListener('change', switchGraspMode);
 
   async function toggleScenarioMode() {
     const btn = document.getElementById('btn-scenario-toggle');

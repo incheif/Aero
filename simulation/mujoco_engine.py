@@ -19,6 +19,8 @@ except ImportError:
 
 from .constants import (
     FIXED_DT,
+    PHYSICS_DT,
+    PHYSICS_SUBSTEPS,
     GRAVITY_Y,
     TABLE_TOP_Y,
     TABLE_HALF_EXTENTS,
@@ -72,7 +74,7 @@ from .kinematics import (
 )
 from .actuator_model import ActuatorModel
 from .sensor_interfaces import CameraCalibration
-from .ycb_objects import ensure_ycb_visual_meshes, get_ycb_scenario_spawns
+from .ycb_objects import ensure_ycb_visual_meshes, get_ycb_texture_paths, get_ycb_scenario_spawns
 
 def _generate_octahedral_rotations():
     import itertools
@@ -204,9 +206,11 @@ class MujocoSimulation:
         wall_t = TABLE_WALL_HALF_THICKNESS
         wall_y = TABLE_TOP_Y + wall_h
 
+        dt_opt = PHYSICS_DT if self.grasp_mode == "physical" else FIXED_DT
         lines = [
             '<mujoco model="aero_workcell">',
-            f'  <option gravity="0 {GRAVITY_Y} 0" timestep="{FIXED_DT:.7f}" iterations="50" solver="Newton" cone="elliptic"/>',
+            '  <compiler angle="radian"/>',
+            f'  <option gravity="0 {GRAVITY_Y} 0" timestep="{dt_opt:.8f}" iterations="50" solver="Newton" cone="elliptic"/>',
             '  <default>',
             '    <geom friction="1.8 0.05 0.005" solref="0.012 1.0" solimp="0.95 0.99 0.001"/>',
             '  </default>',
@@ -214,6 +218,7 @@ class MujocoSimulation:
 
         spawns = getattr(self, "custom_spawns", None) or (MIXED_SHAPE_SPAWNS if self.scenario == "mixed" else BLOCK_SPAWNS)
         mesh_keys = sorted({s["mesh_key"] for s in spawns if s.get("mesh_key")})
+        tex_paths = get_ycb_texture_paths() if mesh_keys else {}
         if mesh_keys:
             mesh_paths = ensure_ycb_visual_meshes()
             lines.append('  <asset>')
@@ -221,6 +226,10 @@ class MujocoSimulation:
                 if mk in mesh_paths:
                     mpath = mesh_paths[mk].replace("\\", "/")
                     lines.append(f'    <mesh name="{mk}_mesh" file="{mpath}"/>')
+                if mk in tex_paths:
+                    tpath = tex_paths[mk].replace("\\", "/")
+                    lines.append(f'    <texture type="2d" name="{mk}_tex" file="{tpath}"/>')
+                    lines.append(f'    <material name="{mk}_mat" texture="{mk}_tex" specular="0.25" shininess="0.25"/>')
             lines.append('  </asset>')
 
         lines.extend([
@@ -240,29 +249,29 @@ class MujocoSimulation:
             f'    <body name="pedestal" pos="{ARM_MOUNT[0]} {ARM_MOUNT[1] + PEDESTAL_H * 0.5} {ARM_MOUNT[2]}">',
             f'      <geom name="pedestal_geom" type="cylinder" size="{PEDESTAL_R} {PEDESTAL_H * 0.5}" rgba="0.25 0.25 0.28 1"/>',
             f'      <body name="base_link" pos="0 {PEDESTAL_H * 0.5} 0">',
-            f'        <joint name="baseYaw" type="hinge" axis="0 1 0" range="-3.14159 3.14159"/>',
+            f'        <joint name="baseYaw" type="hinge" axis="0 1 0" range="-3.14159 3.14159" armature="0.5"/>',
             f'        <geom name="shoulder_base_geom" type="cylinder" size="{PEDESTAL_R} 0.04" rgba="0.32 0.34 0.38 1"/>',
             f'        <body name="upper_arm" pos="0 0 0">',
-            f'          <joint name="shoulderPitch" type="hinge" axis="0 0 1" range="-0.35 1.75"/>',
+            f'          <joint name="shoulderPitch" type="hinge" axis="0 0 1" range="-0.35 1.75" armature="0.5"/>',
             f'          <geom name="upper_arm_geom" type="capsule" fromto="0 0 0 {L_UPPER} 0 0" size="0.025" mass="1.2" rgba="0.28 0.52 0.85 1"/>',
             f'          <body name="forearm" pos="{L_UPPER} 0 0">',
-            f'            <joint name="elbowPitch" type="hinge" axis="0 0 1" range="-2.40 0.15"/>',
+            f'            <joint name="elbowPitch" type="hinge" axis="0 0 1" range="-2.40 0.15" armature="0.5"/>',
             f'            <geom name="forearm_geom" type="capsule" fromto="0 0 0 {L_FOREARM} 0 0" size="0.022" mass="0.9" rgba="0.35 0.65 0.95 1"/>',
             f'            <body name="wrist" pos="{L_FOREARM} 0 0">',
-            f'              <joint name="wristPitch" type="hinge" axis="0 0 1" range="-1.60 1.60"/>',
+            f'              <joint name="wristPitch" type="hinge" axis="0 0 1" range="-1.60 1.60" armature="0.5"/>',
             f'              <geom name="wrist_geom" type="capsule" fromto="0 0 0 {L_WRIST - 0.014} 0 0" size="0.014" mass="0.4" rgba="0.80 0.65 0.25 1"/>',
             f'              <body name="palm" pos="{L_WRIST} 0 0">',
-            f'                <joint name="wristRoll" type="hinge" axis="1 0 0" range="-3.14159 3.14159"/>',
+            f'                <joint name="wristRoll" type="hinge" axis="1 0 0" range="-3.14159 3.14159" armature="0.2"/>',
             f'                <geom name="palm_geom" type="box" pos="-0.008 0 0" size="0.012 0.022 0.030" mass="0.25" rgba="0.22 0.22 0.25 1"/>',
             f'                <site name="tcp" pos="{GRASP_DEPTH} 0 0" size="0.008" rgba="1 0 0 1"/>',
             '                <camera name="wrist_cam" pos="0.015 0.042 0.0" xyaxes="0 0 1 0 1 0" fovy="58"/>',
             f'                <body name="finger_left" pos="{JAW_LENGTH * 0.5} 0 {JAW_MAX_SEP * 0.5}">',
-            f'                  <joint name="finger_left_joint" type="slide" axis="0 0 -1" range="0 {(JAW_MAX_SEP - JAW_MIN_SEP) * 0.5}"/>',
-            f'                  <geom name="finger_left_geom" type="box" size="{JAW_LENGTH * 0.5} {JAW_HEIGHT * 0.5} {JAW_THICKNESS * 0.5}" mass="0.05" friction="1.8 0.02 0.002" rgba="0.45 0.45 0.48 1"/>',
+            f'                  <joint name="finger_left_joint" type="slide" axis="0 0 -1" range="0 {(JAW_MAX_SEP - JAW_MIN_SEP) * 0.5}" damping="0.5"/>',
+            f'                  <geom name="finger_left_geom" type="box" size="{JAW_LENGTH * 0.5} {JAW_HEIGHT * 0.5} {JAW_THICKNESS * 0.5}" mass="0.05" condim="4" friction="1.8 0.05 0.008" solref="0.02 1.0" solimp="0.9 0.95 0.001" rgba="0.45 0.45 0.48 1"/>',
             f'                </body>',
             f'                <body name="finger_right" pos="{JAW_LENGTH * 0.5} 0 {-JAW_MAX_SEP * 0.5}">',
-            f'                  <joint name="finger_right_joint" type="slide" axis="0 0 1" range="0 {(JAW_MAX_SEP - JAW_MIN_SEP) * 0.5}"/>',
-            f'                  <geom name="finger_right_geom" type="box" size="{JAW_LENGTH * 0.5} {JAW_HEIGHT * 0.5} {JAW_THICKNESS * 0.5}" mass="0.05" friction="1.8 0.02 0.002" rgba="0.45 0.45 0.48 1"/>',
+            f'                  <joint name="finger_right_joint" type="slide" axis="0 0 1" range="0 {(JAW_MAX_SEP - JAW_MIN_SEP) * 0.5}" damping="0.5"/>',
+            f'                  <geom name="finger_right_geom" type="box" size="{JAW_LENGTH * 0.5} {JAW_HEIGHT * 0.5} {JAW_THICKNESS * 0.5}" mass="0.05" condim="4" friction="1.8 0.05 0.008" solref="0.02 1.0" solimp="0.9 0.95 0.001" rgba="0.45 0.45 0.48 1"/>',
             f'                </body>',
             f'              </body>',
             f'            </body>',
@@ -286,7 +295,7 @@ class MujocoSimulation:
             friction = float(spawn.get("friction", 1.4 if shape == "sphere" else 1.8))
             restitution = float(spawn.get("restitution", 0.05))
             damping_ratio = max(0.15, min(1.0, 1.0 - restitution * 0.85))
-            solref = f"0.008 {damping_ratio:.3f}"
+            solref = f"0.016 {damping_ratio:.3f}"
             r, g, b = [c / 255.0 for c in spawn["color_rgb"]]
             mesh_key = spawn.get("mesh_key")
 
@@ -295,10 +304,16 @@ class MujocoSimulation:
 
             if mesh_key:
                 # Separated visual mesh (no collision) + simplified physics collision geoms (group=3, invisible)
-                lines.append(
-                    f'      <geom name="{b_id}_vis" type="mesh" mesh="{mesh_key}_mesh" '
-                    f'contype="0" conaffinity="0" group="0" rgba="{r:.3f} {g:.3f} {b:.3f} 1"/>'
-                )
+                if mesh_key in tex_paths:
+                    lines.append(
+                        f'      <geom name="{b_id}_vis" type="mesh" mesh="{mesh_key}_mesh" '
+                        f'material="{mesh_key}_mat" contype="0" conaffinity="0" group="0" rgba="1 1 1 1"/>'
+                    )
+                else:
+                    lines.append(
+                        f'      <geom name="{b_id}_vis" type="mesh" mesh="{mesh_key}_mesh" '
+                        f'contype="0" conaffinity="0" group="0" rgba="{r:.3f} {g:.3f} {b:.3f} 1"/>'
+                    )
                 if mesh_key == "ycb_tray":
                     lines.append(f'      <geom name="{b_id}_geom" type="box" pos="0 -0.008 0" size="0.100 0.003 0.080" mass="{mass * 0.55:.3f}" friction="{friction:.2f} 0.05 0.005" solref="{solref}" group="3" rgba="0 0 0 0"/>')
                     lines.append(f'      <geom name="{b_id}_wall_n" type="box" pos="0 0.002 0.076" size="0.100 0.009 0.004" mass="{mass * 0.12:.3f}" friction="{friction:.2f} 0.05 0.005" solref="{solref}" group="3" rgba="0 0 0 0"/>')
@@ -313,7 +328,7 @@ class MujocoSimulation:
                     lines.append(f'      <geom name="{b_id}_geom" type="cylinder" size="{rad:.4f} {h * 0.5:.4f}" quat="0.7071068 0.7071068 0 0" mass="{mass:.3f}" friction="{friction:.2f} 0.05 0.005" solref="{solref}" group="3" rgba="0 0 0 0"/>')
                 elif mesh_key == "013_apple":
                     rad = float(spawn.get("radius", h * 0.5))
-                    lines.append(f'      <geom name="{b_id}_geom" type="sphere" size="{rad:.4f}" mass="{mass:.3f}" friction="{friction:.2f} 0.03 0.002" solref="{solref}" group="3" rgba="0 0 0 0"/>')
+                    lines.append(f'      <geom name="{b_id}_geom" type="sphere" size="{rad:.4f}" mass="{mass:.3f}" condim="6" friction="{friction:.2f} 0.05 0.015" solref="{solref}" group="3" rgba="0 0 0 0"/>')
                 else:
                     lines.append(f'      <geom name="{b_id}_geom" type="box" size="{dx * 0.5:.4f} {h * 0.5:.4f} {dz * 0.5:.4f}" mass="{mass:.3f}" friction="{friction:.2f} 0.05 0.005" solref="{solref}" group="3" rgba="0 0 0 0"/>')
             elif shape in ("disk", "cylinder"):
@@ -333,13 +348,21 @@ class MujocoSimulation:
 
         lines.append('  </worldbody>')
         lines.append('  <actuator>')
-        lines.append('    <position name="finger_left_act" joint="finger_left_joint" kp="45" kv="4" forcerange="-18 18"/>')
-        lines.append('    <position name="finger_right_act" joint="finger_right_joint" kp="45" kv="4" forcerange="-18 18"/>')
+        lines.append('    <position name="baseYaw_act" joint="baseYaw" kp="1200" kv="80" forcerange="-200 200"/>')
+        lines.append('    <position name="shoulderPitch_act" joint="shoulderPitch" kp="1600" kv="100" forcerange="-200 200"/>')
+        lines.append('    <position name="elbowPitch_act" joint="elbowPitch" kp="1200" kv="80" forcerange="-200 200"/>')
+        lines.append('    <position name="wristPitch_act" joint="wristPitch" kp="800" kv="50" forcerange="-150 150"/>')
+        lines.append('    <position name="wristRoll_act" joint="wristRoll" kp="600" kv="40" forcerange="-100 100"/>')
+        lines.append('    <position name="finger_left_act" joint="finger_left_joint" kp="160" kv="16" forcerange="-18 18"/>')
+        lines.append('    <position name="finger_right_act" joint="finger_right_joint" kp="160" kv="16" forcerange="-18 18"/>')
         lines.append('  </actuator>')
         lines.append('  <contact>')
         lines.append('    <exclude body1="pedestal" body2="base_link"/>')
         lines.append('    <exclude body1="pedestal" body2="upper_arm"/>')
         lines.append('  </contact>')
+        lines.append('  <equality>')
+        lines.append('    <joint joint1="finger_left_joint" joint2="finger_right_joint" polycoef="0 1 0 0 0"/>')
+        lines.append('  </equality>')
         lines.append('</mujoco>')
         return '\n'.join(lines)
 
@@ -363,6 +386,10 @@ class MujocoSimulation:
         self.finger_act_ids = {
             "finger_left_act": mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_ACTUATOR, "finger_left_act"),
             "finger_right_act": mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_ACTUATOR, "finger_right_act"),
+        }
+        self.arm_act_ids = {
+            jname: mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_ACTUATOR, f"{jname}_act")
+            for jname in ["baseYaw", "shoulderPitch", "elbowPitch", "wristPitch", "wristRoll"]
         }
 
         # Cache robot arm joint addresses
@@ -482,22 +509,26 @@ class MujocoSimulation:
 
         return rgb, depth, calib
 
-    def _sync_arm_to_mujoco(self):
+    def _sync_arm_to_mujoco(self, force_qpos: bool = False):
         """Synchronizes arm joint values and gripper displacement into MuJoCo simulation."""
+        use_actuators = (self.grasp_mode == "physical") and not force_qpos and hasattr(self, "arm_act_ids")
         for jname, val in self.joints.items():
             if jname in self.arm_joint_indices:
-                adr = self.arm_joint_indices[jname]
-                self.data.qpos[adr["qpos_adr"]] = val
-                self.data.qvel[adr["qvel_adr"]] = 0.0
+                if hasattr(self, "arm_act_ids") and jname in self.arm_act_ids and self.arm_act_ids[jname] >= 0:
+                    self.data.ctrl[self.arm_act_ids[jname]] = val
+                if not use_actuators:
+                    adr = self.arm_joint_indices[jname]
+                    self.data.qpos[adr["qpos_adr"]] = val
+                    self.data.qvel[adr["qvel_adr"]] = 0.0
 
         grip_val = clamp(self.joints.get("gripper", 0.0), 0.0, 1.0)
         # Finger slide travel range: 0 -> (JAW_MAX_SEP - JAW_MIN_SEP) * 0.5
         travel = grip_val * ((JAW_MAX_SEP - JAW_MIN_SEP) * 0.5)
-        if self.grasp_mode == "physical" and hasattr(self, "finger_act_ids"):
+        if hasattr(self, "finger_act_ids"):
             for act_name, act_id in self.finger_act_ids.items():
                 if act_id >= 0:
                     self.data.ctrl[act_id] = travel
-        else:
+        if self.grasp_mode != "physical" or force_qpos:
             for finger_name in ["finger_left_joint", "finger_right_joint"]:
                 if finger_name in self.arm_joint_indices:
                     adr = self.arm_joint_indices[finger_name]
@@ -509,6 +540,8 @@ class MujocoSimulation:
     def set_grasp_mode(self, mode: str = "kinematic"):
         self.grasp_mode = "physical" if mode == "physical" else "kinematic"
         self._physical_contact_lift_ticks.clear()
+        if hasattr(self, "model") and self.model is not None:
+            self.model.opt.timestep = PHYSICS_DT if self.grasp_mode == "physical" else FIXED_DT
 
     def apply_external_wrench(
         self,
@@ -603,7 +636,7 @@ class MujocoSimulation:
             )
         self._init_mujoco_model()
         self.reset_blocks(randomize=False)
-        self._sync_arm_to_mujoco()
+        self._sync_arm_to_mujoco(force_qpos=True)
         self.torque_tracker.reset()
         self.actuator_model.reset()
         self.stability_validator.reset()
@@ -674,7 +707,7 @@ class MujocoSimulation:
         self.release_cooldown_ticks = 0
         self.last_released_id = None
         self.reset_blocks(randomize=randomize)
-        self._sync_arm_to_mujoco()
+        self._sync_arm_to_mujoco(force_qpos=True)
         self.torque_tracker.reset()
         self.actuator_model.reset()
         self.stability_validator.reset()
@@ -916,12 +949,13 @@ class MujocoSimulation:
                 and grip_val <= GRASP_OPEN_THRESHOLD + 0.05
                 and dx_tcp < 0.045
                 and dz_tcp < 0.045
-                and tcp_pos[1] >= by - 0.005
+                and tcp_pos[1] >= by + 0.018
             )
 
             # Check deliberate grasp pinch: jaws closing around target cube inside grasp box
             is_grasp_pinch = (
                 self.grasped_block_id is None
+                and grip_val > GRASP_OPEN_THRESHOLD
                 and dx_tcp <= GRASP_BOX["x"] * 1.3
                 and dz_tcp <= GRASP_BOX["z"] * 1.3
                 and dy_tcp <= max(0.035, GRASP_BOX["y"])
@@ -951,7 +985,7 @@ class MujocoSimulation:
                         if abs(p_pos[0] - bx) >= CUBE_HALF - 0.005 or abs(p_pos[2] - bz) >= CUBE_HALF - 0.005:
                             continue
                     elif p_name.startswith("palm") or p_name.startswith("wrist"):
-                        if p_pos[1] >= by + CUBE_HALF - 0.008 or p_pos[0] <= bx - CUBE_HALF + 0.005:
+                        if p_pos[1] >= by + CUBE_HALF + 0.002 or p_pos[0] <= bx - CUBE_HALF + 0.005:
                             continue
 
                 # When carrying a block, carried block impassability is enforced above (lines 429-435),
@@ -989,18 +1023,25 @@ class MujocoSimulation:
 
     def get_contact_info(self) -> List[Dict[str, Any]]:
         """
-        Inspects active MuJoCo contact pairs and returns details on colliding geometries.
+        Inspects active MuJoCo contact pairs and returns details on colliding geometries
+        including normal and tangential contact forces in Newtons.
         """
         contacts = []
+        c_force = np.zeros(6, dtype=np.float64)
         for i in range(self.data.ncon):
             con = self.data.contact[i]
             g1_name = mujoco.mj_id2name(self.model, mujoco.mjtObj.mjOBJ_GEOM, con.geom1) or f"geom_{con.geom1}"
             g2_name = mujoco.mj_id2name(self.model, mujoco.mjtObj.mjOBJ_GEOM, con.geom2) or f"geom_{con.geom2}"
+            mujoco.mj_contactForce(self.model, self.data, i, c_force)
+            normal_f = float(c_force[0])
+            tangent_f = float(math.hypot(c_force[1], c_force[2]))
             contacts.append({
                 "geom1": g1_name,
                 "geom2": g2_name,
                 "pos": [float(p) for p in con.pos],
                 "dist": float(con.dist),
+                "normal_force": normal_f,
+                "tangent_force": tangent_f,
             })
         return contacts
 
@@ -1114,8 +1155,10 @@ class MujocoSimulation:
             has_grasped_block=bool(self.grasped_block_id),
         )
 
-        # Enforce solid arm-to-block impassability (blocks cannot be passed through by the arm)
-        fk = self._enforce_arm_block_impassability(prev_joints)
+        # Enforce solid arm-to-block impassability in kinematic mode only;
+        # physical mode resolves all finger/arm contacts via MuJoCo dynamics.
+        if self.grasp_mode != "physical":
+            fk = self._enforce_arm_block_impassability(prev_joints)
 
         # Synchronize arm joints into MuJoCo model
         self._sync_arm_to_mujoco()
@@ -1143,17 +1186,21 @@ class MujocoSimulation:
             for bid_w in expired:
                 self._pending_wrenches.pop(bid_w, None)
 
-            # Step MuJoCo physics directly (no qpos overwrites, no velocity damping, no orientation snapping)
-            n_substeps = 4
+            # Step MuJoCo physics directly (4 substeps at 1/240s = 1/60s control tick)
+            # No qpos overwrites, no velocity damping, no orientation snapping.
+            n_substeps = max(1, int(round(dt / float(self.model.opt.timestep)))) if self.model.opt.timestep > 0 else PHYSICS_SUBSTEPS
             for _ in range(n_substeps):
                 mujoco.mj_step(self.model, self.data)
-            self._sync_arm_to_mujoco()
 
             contacts = self.get_contact_info()
-            contact_geoms = set()
+            self.last_contacts = contacts
+            contact_forces: Dict[Tuple[str, str], float] = {}
             for c in contacts:
-                contact_geoms.add((c["geom1"], c["geom2"]))
-                contact_geoms.add((c["geom2"], c["geom1"]))
+                nf = float(c.get("normal_force", 0.0))
+                k1 = (c["geom1"], c["geom2"])
+                k2 = (c["geom2"], c["geom1"])
+                contact_forces[k1] = max(contact_forces.get(k1, 0.0), nf)
+                contact_forces[k2] = max(contact_forces.get(k2, 0.0), nf)
 
             detected_grasp = None
             for b_id, block in self.blocks.items():
@@ -1168,20 +1215,22 @@ class MujocoSimulation:
                 block.velocity = [float(raw_vel[0]), float(raw_vel[1]), float(raw_vel[2])]
 
                 b_prefix = f"{b_id}_"
-                left_hit = any(
-                    g1 == "finger_left_geom" and (g2 == f"{b_id}_geom" or g2.startswith(b_prefix))
-                    for g1, g2 in contact_geoms
+                left_force = max(
+                    (nf for (g1, g2), nf in contact_forces.items()
+                     if g1 == "finger_left_geom" and (g2 == f"{b_id}_geom" or g2.startswith(b_prefix))),
+                    default=0.0,
                 )
-                right_hit = any(
-                    g1 == "finger_right_geom" and (g2 == f"{b_id}_geom" or g2.startswith(b_prefix))
-                    for g1, g2 in contact_geoms
+                right_force = max(
+                    (nf for (g1, g2), nf in contact_forces.items()
+                     if g1 == "finger_right_geom" and (g2 == f"{b_id}_geom" or g2.startswith(b_prefix))),
+                    default=0.0,
                 )
-                bilateral = left_hit and right_hit
+                bilateral = (left_force > 0.05) and (right_force > 0.05)
                 lifted = block.position[1] > (TABLE_TOP_Y + block.height * 0.5 + 0.008)
-                if bilateral and lifted and grip_val >= GRASP_CLOSE_THRESHOLD:
+                if bilateral and lifted and grip_val >= 0.25:
                     cnt = self._physical_contact_lift_ticks.get(b_id, 0) + 1
                     self._physical_contact_lift_ticks[b_id] = cnt
-                    if cnt >= 4 and detected_grasp is None:
+                    if cnt >= 3 and detected_grasp is None:
                         detected_grasp = b_id
                 else:
                     self._physical_contact_lift_ticks[b_id] = 0

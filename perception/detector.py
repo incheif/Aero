@@ -257,6 +257,46 @@ class BlockColorDetector:
 
         return detections
 
+    def detect_multiview(
+        self,
+        overhead_obs: CameraObservation,
+        wrist_obs: Optional[CameraObservation] = None,
+        robot_state: Optional[RobotStateObservation] = None,
+    ) -> List[ObjectDetection]:
+        """
+        Fuse overhead and wrist-mounted RGB-D detections in robot_base_frame.
+        Wrist-camera observations refine uncertain/occluded detections when nearby.
+        """
+        oh_dets = self.detect(overhead_obs, robot_state=robot_state)
+        if wrist_obs is None or wrist_obs.depth is None:
+            return oh_dets
+        wr_dets = self.detect(wrist_obs, robot_state=robot_state)
+        if not wr_dets:
+            return oh_dets
+
+        fused = list(oh_dets)
+        for wd in wr_dets:
+            if wd.position_base is None:
+                continue
+            matched = None
+            best_d = 0.055
+            for od in fused:
+                if od.position_base is None:
+                    continue
+                d = math.hypot(od.position_base[0] - wd.position_base[0], od.position_base[2] - wd.position_base[2])
+                if d < best_d:
+                    best_d = d
+                    matched = od
+            if matched is None:
+                wd.instance_id = len(fused) + 1
+                fused.append(wd)
+            elif matched.semantic_label == "unknown" and wd.semantic_label != "unknown":
+                matched.semantic_label = wd.semantic_label
+                matched.class_name = wd.class_name
+                matched.category_confidence = wd.category_confidence
+                matched.confidence = max(matched.confidence, wd.confidence)
+        return fused
+
 
 class RGBDObjectDetector:
     """
@@ -273,12 +313,15 @@ class RGBDObjectDetector:
         depth_jump_m: float = 0.025,
         color_jump: float = 65.0,
         table_top_y: float = TABLE_TOP_Y,
+        classifier_mode: str = "heuristic",
     ):
         self.min_cluster_pixels = min_cluster_pixels
         self.height_threshold_m = height_threshold_m
         self.depth_jump_m = depth_jump_m
         self.color_jump = color_jump
         self.table_top_y = table_top_y
+        self.classifier_mode = classifier_mode
+        self._learned_classifier = None
 
     def detect(
         self,
@@ -333,11 +376,13 @@ class RGBDObjectDetector:
         wrist_p = fk["wrist"]["position"]
         elbow_p = fk["elbow"]["position"]
         # Mask out pixels near elevated arm links/gripper (only when above table surface)
+        forearm_p = fk["forearm"]["position"]
         for link_p, rad_m, min_h in (
             (tcp_p, 0.085, 0.032),
             (palm_p, 0.075, 0.032),
-            (wrist_p, 0.065, 0.040),
-            (elbow_p, 0.070, 0.050),
+            (wrist_p, 0.065, 0.035),
+            (forearm_p, 0.070, 0.035),
+            (elbow_p, 0.075, 0.035),
         ):
             d_link = np.hypot(xs_3d - link_p[0], zs_3d - link_p[2])
             fg_mask &= ~((d_link < rad_m) & (ys_3d > self.table_top_y + min_h))
@@ -375,13 +420,13 @@ class RGBDObjectDetector:
                         dist_3d = float(np.linalg.norm(p1 - p0))
                         if dist_3d > self.depth_jump_m:
                             continue
-                        # Split adjacent touching objects by chromaticity (not shading brightness)
-                        # when they are on the same height plane.
-                        if abs(float(p1[1] - p0[1])) < 0.008:
+                        # Split adjacent touching objects by chromaticity only across gaps/seams,
+                        # preserving multi-colored textures on continuous object surfaces.
+                        if dist_3d > 0.012 and abs(float(p1[1] - p0[1])) < 0.008:
                             s0 = max(1.0, float(c0.sum()))
                             s1 = max(1.0, float(rgb_f[ny, nx].sum()))
                             chrom_diff = float(np.linalg.norm((rgb_f[ny, nx] / s1) - (c0 / s0)))
-                            if chrom_diff > 0.22:
+                            if chrom_diff > 0.32:
                                 continue
                         visited[ny, nx] = True
                         q.append((nx, ny))
@@ -480,7 +525,7 @@ class RGBDObjectDetector:
             else:
                 est_shape = "cube"
 
-            # Semantic label from metric dimensions + shape
+            # Heuristic geometry semantic label (baseline)
             if min_span <= 0.034 and aspect >= 2.0 and dy_m <= 0.042:
                 sem_label = "marker"
             elif max_span >= 0.135 and min_span >= 0.085 and dy_m <= 0.045:
@@ -489,11 +534,13 @@ class RGBDObjectDetector:
                 sem_label = "bowl"
             elif rim_dip > 0.002 and 0.055 <= max_span < 0.105 and dy_m >= 0.058:
                 sem_label = "mug"
-            elif est_shape == "cylinder" and 0.048 <= max_span <= 0.085 and dy_m >= 0.065:
+            elif (est_shape == "cylinder" or (aspect < 1.25 and dy_m >= 0.082)) and 0.048 <= max_span <= 0.085 and dy_m >= 0.065:
                 sem_label = "can"
+            elif est_shape == "cuboid" and 0.012 <= dy_m <= 0.032 and 0.055 <= min_span <= 0.095 and 0.088 <= max_span <= 0.138:
+                sem_label = "sponge"
             elif dy_m >= 0.115 and max_span <= 0.095:
                 sem_label = "bottle"
-            elif est_shape == "cuboid" and dy_m >= 0.035:
+            elif est_shape == "cuboid" and dy_m >= 0.032:
                 sem_label = "box"
             else:
                 sem_label = est_shape
@@ -502,6 +549,27 @@ class RGBDObjectDetector:
             ori_quat = (0.0, float(math.sin(half_y)), 0.0, float(math.cos(half_y)))
             geom_conf = min(0.98, 0.72 + min(0.26, area / 220.0))
             cat_conf = min(0.96, 0.74 + (0.16 if area >= 25 else 0.05))
+
+            if self.classifier_mode in ("learned", "hybrid"):
+                if self._learned_classifier is None:
+                    from .semantic_classifier import SyntheticRGBDClassifier
+                    self._learned_classifier = SyntheticRGBDClassifier()
+                _, hsv_s, hsv_v = rgb_to_hsv(r_avg, g_avg, b_avg)
+                l_label, l_conf, is_uncertain = self._learned_classifier.predict(
+                    min_span, max_span, dy_m, aspect, fill_ratio, top_drop, rim_dip, hsv_s, hsv_v
+                )
+                if self.classifier_mode == "learned":
+                    sem_label = l_label
+                    cat_conf = l_conf
+                elif is_uncertain and area < 18:
+                    sem_label = "unknown"
+                    cat_conf = min(cat_conf, l_conf)
+
+            # Explicit uncertainty representation for low-support / ambiguous fragments
+            if area < 14 or geom_conf < 0.65 or cat_conf < 0.55:
+                sem_label = "unknown"
+                cat_conf = min(cat_conf, 0.48)
+
             conf = 0.5 * (geom_conf + cat_conf)
             inst_counter += 1
 
@@ -531,4 +599,44 @@ class RGBDObjectDetector:
             )
 
         return detections
+
+    def detect_multiview(
+        self,
+        overhead_obs: CameraObservation,
+        wrist_obs: Optional[CameraObservation] = None,
+        robot_state: Optional[RobotStateObservation] = None,
+    ) -> List[ObjectDetection]:
+        """
+        Fuse overhead and wrist-mounted RGB-D detections in robot_base_frame.
+        Wrist-camera observations refine uncertain/occluded detections when nearby.
+        """
+        oh_dets = self.detect(overhead_obs, robot_state=robot_state)
+        if wrist_obs is None or wrist_obs.depth is None:
+            return oh_dets
+        wr_dets = self.detect(wrist_obs, robot_state=robot_state)
+        if not wr_dets:
+            return oh_dets
+
+        fused = list(oh_dets)
+        for wd in wr_dets:
+            if wd.position_base is None:
+                continue
+            matched = None
+            best_d = 0.055
+            for od in fused:
+                if od.position_base is None:
+                    continue
+                d = math.hypot(od.position_base[0] - wd.position_base[0], od.position_base[2] - wd.position_base[2])
+                if d < best_d:
+                    best_d = d
+                    matched = od
+            if matched is None:
+                wd.instance_id = len(fused) + 1
+                fused.append(wd)
+            elif matched.semantic_label == "unknown" and wd.semantic_label != "unknown":
+                matched.semantic_label = wd.semantic_label
+                matched.class_name = wd.class_name
+                matched.category_confidence = wd.category_confidence
+                matched.confidence = max(matched.confidence, wd.confidence)
+        return fused
 

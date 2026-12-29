@@ -51,10 +51,16 @@ class MultiObjectTracker:
                 if track.color_name and det.color_name and track.color_name != det.color_name:
                     continue
 
-                # Shape compatibility penalty so identically-colored different-shape objects don't swap
+                # Shape & semantic compatibility penalty so identically-colored different-shape objects don't swap
                 shape_penalty = 0.0
                 if track.estimated_shape and det.estimated_shape and track.estimated_shape != det.estimated_shape:
-                    shape_penalty = 0.025
+                    shape_penalty += 0.025
+                if (
+                    track.semantic_label not in ("", "unknown")
+                    and det.semantic_label not in ("", "unknown")
+                    and track.semantic_label != det.semantic_label
+                ):
+                    shape_penalty += 0.030
 
                 score = dist + shape_penalty
                 if dist < self.distance_threshold and score < min_dist:

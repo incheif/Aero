@@ -60,6 +60,8 @@ class TrajectoryStep:
     action: Dict[str, Any]
     next_observation: Dict[str, Any]
     outcome: Dict[str, Any]
+    gripper_command: Optional[float] = None
+    contact_forces: List[Dict[str, Any]] = field(default_factory=list)
     collisions_and_failures: List[Dict[str, Any]] = field(default_factory=list)
     wrist_observation: Optional[Dict[str, Any]] = None
     next_wrist_observation: Optional[Dict[str, Any]] = None
@@ -101,6 +103,8 @@ class TrajectoryRecorder:
         privileged_sim: Optional[Any] = None,
         initial_wrist_camera: Optional[CameraObservation] = None,
         next_wrist_camera: Optional[CameraObservation] = None,
+        gripper_command: Optional[float] = None,
+        contact_forces: Optional[List[Dict[str, Any]]] = None,
     ) -> Optional[TrajectoryStep]:
         if not self.enabled:
             return None
@@ -127,6 +131,8 @@ class TrajectoryRecorder:
             action={"name": action_name, "parameters": action_params},
             next_observation=next_obs,
             outcome=outcome,
+            gripper_command=float(gripper_command) if gripper_command is not None else None,
+            contact_forces=list(contact_forces or []),
             collisions_and_failures=list(collisions_and_failures or []),
             wrist_observation=summarize_camera_observation(initial_wrist_camera) if initial_wrist_camera else None,
             next_wrist_observation=summarize_camera_observation(next_wrist_camera) if next_wrist_camera else None,
