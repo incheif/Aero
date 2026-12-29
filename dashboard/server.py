@@ -1723,6 +1723,22 @@ async def api_toggle_pause(request: Request):
     return {"is_paused": sess.is_paused}
 
 
+@app.post("/api/sim/pause")
+async def api_pause(request: Request):
+    sid = extract_session_id(request)
+    sess = session_manager.get_or_create(sid)
+    sess.is_paused = True
+    return {"is_paused": True}
+
+
+@app.post("/api/sim/resume")
+async def api_resume(request: Request):
+    sid = extract_session_id(request)
+    sess = session_manager.get_or_create(sid)
+    sess.is_paused = False
+    return {"is_paused": False}
+
+
 @app.post("/api/sim/teleop")
 async def api_teleop(req: TeleopRequest, request: Request):
     sid = extract_session_id(request, req.session_id)

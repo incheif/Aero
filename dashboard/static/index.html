@@ -471,24 +471,14 @@
               <span id="scenario-toggle-label">Mixed Shapes</span>
             </button>
           </div>
-          <div class="workcell-env-controls" style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px;">
-            <select id="scenario-select" class="input-compact" title="Workcell Environment" style="font-size: 0.72rem; padding: 4px 6px; background: var(--bg-elevated, #18181b); color: var(--text-primary, #f4f4f5); border: 1px solid var(--border-subtle, #27272a); border-radius: 4px;">
-              <option value="cubes">Cubes (Primitive)</option>
-              <option value="mixed">Mixed Shapes</option>
-              <option value="cluttered_retrieval">Cluttered Retrieval (YCB)</option>
-            </select>
-            <select id="grasp-mode-select" class="input-compact" title="Grasping Physics Mode" style="font-size: 0.72rem; padding: 4px 6px; background: var(--bg-elevated, #18181b); color: var(--text-primary, #f4f4f5); border: 1px solid var(--border-subtle, #27272a); border-radius: 4px;">
-              <option value="kinematic">Kinematic Grasp</option>
-              <option value="physical">Physical Grasp</option>
-            </select>
-            <select id="difficulty-select" class="input-compact" title="Scenario Difficulty" style="font-size: 0.72rem; padding: 4px 6px; background: var(--bg-elevated, #18181b); color: var(--text-primary, #f4f4f5); border: 1px solid var(--border-subtle, #27272a); border-radius: 4px;">
-              <option value="easy">Easy</option>
-              <option value="medium" selected>Medium</option>
-              <option value="hard">Hard</option>
-            </select>
-            <div style="display: flex; gap: 4px;">
-              <input id="seed-input" type="number" value="42" min="0" max="99999" title="Random Seed" style="width: 58px; font-size: 0.72rem; padding: 4px 6px; background: var(--bg-elevated, #18181b); color: var(--text-primary, #f4f4f5); border: 1px solid var(--border-subtle, #27272a); border-radius: 4px;" />
-              <button type="button" class="btn-workcell-action" id="btn-apply-env" style="flex: 1; padding: 4px 6px; font-size: 0.72rem;">Load</button>
+          <div style="margin-top: 8px; display: flex; flex-direction: column; gap: 6px;">
+            <button type="button" class="btn-workcell-action" id="btn-open-workcell-setup"
+              style="width: 100%; justify-content: center; padding: 7px 10px;"
+              title="Freeze simulation and open centered Workcell Setup">
+              <span>Change Workcell Setup</span>
+            </button>
+            <div id="active-workcell-summary" style="font-size: 0.68rem; color: var(--ink-muted, #a1a1aa); text-align: center;">
+              Active: Cubes · Kinematic · Medium · Seed 42
             </div>
           </div>
           <p class="controls-footnote">
@@ -891,11 +881,68 @@
     </div>
   </div>
 
+  <!-- Centered Workcell Setup Blur Overlay -->
+  <div id="workcell-setup-backdrop" class="modal-workspace-backdrop" style="display: flex; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); background: rgba(9, 9, 11, 0.72); z-index: 9999;">
+    <div class="workspace-settings-dialog modal-narrow" role="dialog" aria-labelledby="workcell-setup-title" style="max-width: 440px; width: 92%; padding: 20px;">
+      <div class="ws-modal-header" style="margin-bottom: 10px;">
+        <div>
+          <h3 id="workcell-setup-title" style="margin: 0; font-size: 1.05rem;">Workcell Setup</h3>
+          <p id="workcell-setup-instruction" style="margin: 6px 0 0; font-size: 0.78rem; color: var(--ink-secondary, #a1a1aa); line-height: 1.4;">
+            Select the workcell environment, grasping physics, difficulty, and seed to assemble the simulation.
+          </p>
+        </div>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 12px; margin: 14px 0;">
+        <label style="display: flex; flex-direction: column; gap: 4px; font-size: 0.75rem; color: var(--ink-secondary, #d4d4d8);">
+          <span>Environment</span>
+          <select id="scenario-select" style="font-size: 0.82rem; padding: 8px 10px; background: var(--surface-0, #09090b); color: var(--ink-primary, #f4f4f5); border: 1px solid var(--border-default, #27272a); border-radius: 6px;">
+            <option value="cubes">Cubes (Primitive)</option>
+            <option value="mixed">Mixed Shapes (Cubes, Disks, Spheres, Pyramids)</option>
+            <option value="cluttered_retrieval">Cluttered Retrieval (YCB Scanned Objects)</option>
+          </select>
+        </label>
+
+        <label style="display: flex; flex-direction: column; gap: 4px; font-size: 0.75rem; color: var(--ink-secondary, #d4d4d8);">
+          <span>Grasping Physics Mode</span>
+          <select id="grasp-mode-select" style="font-size: 0.82rem; padding: 8px 10px; background: var(--surface-0, #09090b); color: var(--ink-primary, #f4f4f5); border: 1px solid var(--border-default, #27272a); border-radius: 6px;">
+            <option value="kinematic">Kinematic Grasp (SE(3) Baseline)</option>
+            <option value="physical">Physical Grasp (MuJoCo Contact Forces)</option>
+          </select>
+        </label>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+          <label style="display: flex; flex-direction: column; gap: 4px; font-size: 0.75rem; color: var(--ink-secondary, #d4d4d8);">
+            <span>Difficulty</span>
+            <select id="difficulty-select" style="font-size: 0.82rem; padding: 8px 10px; background: var(--surface-0, #09090b); color: var(--ink-primary, #f4f4f5); border: 1px solid var(--border-default, #27272a); border-radius: 6px;">
+              <option value="easy">Easy</option>
+              <option value="medium" selected>Medium</option>
+              <option value="hard">Hard</option>
+            </select>
+          </label>
+          <label style="display: flex; flex-direction: column; gap: 4px; font-size: 0.75rem; color: var(--ink-secondary, #d4d4d8);">
+            <span>Random Seed</span>
+            <input id="seed-input" type="number" value="42" min="0" max="99999" style="font-size: 0.82rem; padding: 8px 10px; background: var(--surface-0, #09090b); color: var(--ink-primary, #f4f4f5); border: 1px solid var(--border-default, #27272a); border-radius: 6px;" />
+          </label>
+        </div>
+      </div>
+
+      <div id="setup-status-text" style="display: none; font-size: 0.76rem; color: #38bdf8; margin-bottom: 12px; text-align: center; font-weight: 500;">
+        Assembling workcell &amp; calibrating RGB-D perception...
+      </div>
+
+      <div class="ws-modal-footer" style="display: flex; justify-content: flex-end; gap: 8px; align-items: center;">
+        <button type="button" class="btn-modal-reset" id="btn-setup-cancel" style="display: none; align-items: center; justify-content: center;">Cancel</button>
+        <button type="button" class="btn-modal-done" id="btn-setup-launch" style="flex: 1;">Assemble Workcell</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Three.js & Application Scripts -->
   <script src="/js/vendor/three.min.js"></script>
   <script src="/js/vendor/OrbitControls.js"></script>
-  <script src="/js/sim_canvas_3d.js?v=32.0"></script>
-  <script src="/js/app.js?v=32.0"></script>
+  <script src="/js/sim_canvas_3d.js?v=33.0"></script>
+  <script src="/js/app.js?v=33.0"></script>
 </body>
 
 </html>

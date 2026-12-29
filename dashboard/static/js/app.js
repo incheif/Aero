@@ -1862,6 +1862,17 @@ document.addEventListener('DOMContentLoaded', () => {
   let currentScenario = 'cubes';
   let lastSyncedScenario = '';
   let lastSyncedGraspMode = '';
+  let hasAssembledOnce = false;
+
+  function updateWorkcellSummaryBadge(scen, gm, diff, seed) {
+    const el = document.getElementById('active-workcell-summary');
+    if (!el) return;
+    const sLabel = scen === 'cluttered_retrieval' ? 'Cluttered Retrieval' : (scen === 'mixed' ? 'Mixed Shapes' : 'Cubes');
+    const gLabel = gm === 'physical' ? 'Physical' : 'Kinematic';
+    const dLabel = (diff || 'medium').charAt(0).toUpperCase() + (diff || 'medium').slice(1);
+    el.innerText = `Active: ${sLabel} · ${gLabel} · ${dLabel} · Seed ${seed ?? 42}`;
+  }
+
   function updateScenarioButton(scenario) {
     currentScenario = scenario || 'cubes';
     const lbl = document.getElementById('scenario-toggle-label');
@@ -1871,6 +1882,37 @@ document.addEventListener('DOMContentLoaded', () => {
       const sel = document.getElementById('scenario-select');
       if (sel && sel.value !== currentScenario) sel.value = currentScenario;
     }
+    const gm = document.getElementById('grasp-mode-select')?.value || 'kinematic';
+    const diff = document.getElementById('difficulty-select')?.value || 'medium';
+    const seed = document.getElementById('seed-input')?.value || '42';
+    updateWorkcellSummaryBadge(currentScenario, gm, diff, seed);
+  }
+
+  async function openWorkcellSetupOverlay() {
+    const backdrop = document.getElementById('workcell-setup-backdrop');
+    const cancelBtn = document.getElementById('btn-setup-cancel');
+    const statusEl = document.getElementById('setup-status-text');
+    const launchBtn = document.getElementById('btn-setup-launch');
+    if (statusEl) statusEl.style.display = 'none';
+    if (launchBtn) {
+      launchBtn.disabled = false;
+      launchBtn.innerText = 'Assemble Workcell';
+    }
+    if (cancelBtn) cancelBtn.style.display = hasAssembledOnce ? 'inline-flex' : 'none';
+    if (backdrop) backdrop.style.display = 'flex';
+    try {
+      await sessionFetch('/api/sim/pause', { method: 'POST' });
+    } catch (_) {}
+  }
+
+  async function closeWorkcellSetupOverlay(resumeSim = true) {
+    const backdrop = document.getElementById('workcell-setup-backdrop');
+    if (backdrop) backdrop.style.display = 'none';
+    if (resumeSim) {
+      try {
+        await sessionFetch('/api/sim/resume', { method: 'POST' });
+      } catch (_) {}
+    }
   }
 
   async function applyEnvironmentSelection() {
@@ -1878,6 +1920,17 @@ document.addEventListener('DOMContentLoaded', () => {
     const diff = document.getElementById('difficulty-select')?.value || 'medium';
     const seed = parseInt(document.getElementById('seed-input')?.value || '42', 10) || 42;
     const gm = document.getElementById('grasp-mode-select')?.value || 'kinematic';
+    const statusEl = document.getElementById('setup-status-text');
+    const launchBtn = document.getElementById('btn-setup-launch');
+    const cancelBtn = document.getElementById('btn-setup-cancel');
+
+    if (statusEl) statusEl.style.display = 'block';
+    if (launchBtn) {
+      launchBtn.disabled = true;
+      launchBtn.innerText = 'Assembling...';
+    }
+    if (cancelBtn) cancelBtn.style.display = 'none';
+
     try {
       const res = await sessionFetch('/api/sim/scenario', {
         method: 'POST',
@@ -1886,28 +1939,31 @@ document.addEventListener('DOMContentLoaded', () => {
       });
       if (res.ok) {
         const data = await res.json();
+        lastSyncedScenario = data.scenario;
+        lastSyncedGraspMode = data.grasp_mode || gm;
         updateScenarioButton(data.scenario);
+        updateWorkcellSummaryBadge(data.scenario, data.grasp_mode || gm, diff, seed);
+        hasAssembledOnce = true;
+        // Wait briefly for the newly assembled scene telemetry to render behind the blur
+        await new Promise((r) => setTimeout(r, 350));
+        await closeWorkcellSetupOverlay(true);
       }
     } catch (err) {
       console.error('Error applying environment:', err);
+    } finally {
+      if (statusEl) statusEl.style.display = 'none';
+      if (launchBtn) {
+        launchBtn.disabled = false;
+        launchBtn.innerText = 'Assemble Workcell';
+      }
     }
   }
 
-  async function switchGraspMode() {
-    const gm = document.getElementById('grasp-mode-select')?.value || 'kinematic';
-    try {
-      await sessionFetch('/api/sim/grasp_mode', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ grasp_mode: gm })
-      });
-    } catch (err) {
-      console.error('Error switching grasp mode:', err);
-    }
-  }
-
-  document.getElementById('btn-apply-env')?.addEventListener('click', applyEnvironmentSelection);
-  document.getElementById('grasp-mode-select')?.addEventListener('change', switchGraspMode);
+  document.getElementById('btn-setup-launch')?.addEventListener('click', applyEnvironmentSelection);
+  document.getElementById('btn-setup-cancel')?.addEventListener('click', () => closeWorkcellSetupOverlay(true));
+  document.getElementById('btn-open-workcell-setup')?.addEventListener('click', openWorkcellSetupOverlay);
+  // Keep simulation paused on initial load until user assembles the workcell
+  sessionFetch('/api/sim/pause', { method: 'POST' }).catch(() => {});
 
   async function toggleScenarioMode() {
     const btn = document.getElementById('btn-scenario-toggle');
